@@ -226,7 +226,16 @@ where
                     CfaRuleType::Rsp => sp.wrapping_add_signed(row.cfa_offset as i64),
                     CfaRuleType::Rbp => bp.wrapping_add_signed(row.cfa_offset as i64),
                     CfaRuleType::Plt => {
-                        let extra = if (elf_vaddr & 15) >= 11 { 8u64 } else { 0u64 };
+                        let threshold = if (1..=15).contains(&row.cfa_offset) {
+                            row.cfa_offset as u64
+                        } else {
+                            11u64
+                        };
+                        let extra = if (elf_vaddr & 15) >= threshold {
+                            8u64
+                        } else {
+                            0u64
+                        };
                         sp.wrapping_add(8).wrapping_add(extra)
                     }
                 };
