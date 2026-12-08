@@ -1,0 +1,110 @@
+name: Testing
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: testing-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  unit-and-elf-tests:
+    name: Unit Tests, .eh_frame Audit & debuginfod Integration
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install compilers and ELF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc clang llvm binutils libbpf-dev libelf-dev zlib1g-dev pkg-config curl python3
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compile all C, Rust, Go & CGO workloads and split debuginfo
+        run: BUILD_DOCKER=0 ./scripts/02-build-containers.sh
+
+      - name: Verify bit-for-bit identical SHA-256 checksum across C, Rust, and Go
+        run: |
+          CORPUS="workloads/corpus/payload.json"
+          CK_C=$(./results/staging/c-o2-stripped/app --corpus "$CORPUS" --iterations 50 | awk '/^DONE/ {for(i=1;i<=NF;i++) if($i~/^checksum=/) print $i}')
+          CK_R=$(./results/staging/rust-rel-stripped/app --corpus "$CORPUS" --iterations 50 | awk '/^DONE/ {for(i=1;i<=NF;i++) if($i~/^checksum=/) print $i}')
+          CK_G=$(./results/staging/go-stripped/app --corpus "$CORPUS" --iterations 50 | awk '/^DONE/ {for(i=1;i<=NF;i++) if($i~/^checksum=/) print $i}')
+          echo "C=$CK_C | Rust=$CK_R | Go=$CK_G"
+          test -n "$CK_C"
+          test "$CK_C" = "$CK_R"
+          test "$CK_R" = "$CK_G"
+
+      - name: Run full Rust workspace unit & simulator test suite
+        run: cargo test --workspace -- --nocapture
+
+      - name: Audit compiled .eh_frame unwind tables across all targets
+        run: |
+          cargo run --release -p unwind-table --bin audit-tables -- \
+            results/staging/c-o2-stripped/app \
+            results/staging/c-o2-fp-stripped/app \
+            results/staging/rust-rel-stripped/app \
+            results/staging/go-stripped/app
+
+      - name: Run ELF, .gopclntab leakage, uprobe & debuginfod HTTP 200 audit
+        run: |
+          cargo build --release -p debuginfod-srv
+          ./scripts/01-inspect-elf.sh
+
+  wolfi-distroless-smoke:
+    name: Wolfi Distroless Container Hardening & Checksum Smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install compilers and ELF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc binutils
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build and package stripped Wolfi distroless containers
+        run: BUILD_DOCKER=1 ./scripts/02-build-containers.sh
+
+      - name: Verify no /bin/sh and identical checksum inside Wolfi containers
+        run: |
+          EXPECTED=""
+          for target in c-o2-stripped rust-rel-stripped go-stripped go-split-debug; do
+            OUT=$(docker run --rm "unwinding/${target}:latest" --iterations 25 | tail -n1)
+            CK=$(echo "$OUT" | awk '{for(i=1;i<=NF;i++) if($i~/^checksum=/) print $i}')
+            echo "[container] ${target}: ${CK}"
+            if [[ -z "$EXPECTED" ]]; then
+              EXPECTED="$CK"
+            else
+              test "$CK" = "$EXPECTED"
+            fi
+            if docker run --rm --entrypoint /bin/sh "unwinding/${target}:latest" -c true >/dev/null 2>&1; then
+              echo "FAIL: unwinding/${target}:latest unexpectedly contains /bin/sh!"
+              exit 1
+            fi
+          done
+          echo "[container] go-cgo-stripped:"
+          docker run --rm unwinding/go-cgo-stripped:latest --iterations 25
