@@ -1,0 +1,2955 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" width="1600" height="830" onload="init(evt)" viewBox="0 0 1600 830" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<!-- Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples. -->
+<!-- NOTES:  -->
+<defs>
+	<linearGradient id="background" y1="0" y2="1" x1="0" x2="0" >
+		<stop stop-color="#eeeeee" offset="5%" />
+		<stop stop-color="#eeeeb0" offset="95%" />
+	</linearGradient>
+</defs>
+<style type="text/css">
+	text { font-family:Verdana; font-size:12px; fill:rgb(0,0,0); }
+	#search, #ignorecase { opacity:0.1; cursor:pointer; }
+	#search:hover, #search.show, #ignorecase:hover, #ignorecase.show { opacity:1; }
+	#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+	#title { text-anchor:middle; font-size:17px}
+	#unzoom { cursor:pointer; }
+	#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+	.hide { display:none; }
+	.parent { opacity:0.5; }
+</style>
+<script type="text/ecmascript">
+<![CDATA[
+	"use strict";
+	var details, searchbtn, unzoombtn, matchedtxt, svg, searching, currentSearchTerm, ignorecase, ignorecaseBtn;
+	function init(evt) {
+		details = document.getElementById("details").firstChild;
+		searchbtn = document.getElementById("search");
+		ignorecaseBtn = document.getElementById("ignorecase");
+		unzoombtn = document.getElementById("unzoom");
+		matchedtxt = document.getElementById("matched");
+		svg = document.getElementsByTagName("svg")[0];
+		searching = 0;
+		currentSearchTerm = null;
+
+		// use GET parameters to restore a flamegraphs state.
+		var params = get_params();
+		if (params.x && params.y)
+			zoom(find_group(document.querySelector('[x="' + params.x + '"][y="' + params.y + '"]')));
+                if (params.s) search(params.s);
+	}
+
+	// event listeners
+	window.addEventListener("click", function(e) {
+		var target = find_group(e.target);
+		if (target) {
+			if (target.nodeName == "a") {
+				if (e.ctrlKey === false) return;
+				e.preventDefault();
+			}
+			if (target.classList.contains("parent")) unzoom(true);
+			zoom(target);
+			if (!document.querySelector('.parent')) {
+				// we have basically done a clearzoom so clear the url
+				var params = get_params();
+				if (params.x) delete params.x;
+				if (params.y) delete params.y;
+				history.replaceState(null, null, parse_params(params));
+				unzoombtn.classList.add("hide");
+				return;
+			}
+
+			// set parameters for zoom state
+			var el = target.querySelector("rect");
+			if (el && el.attributes && el.attributes.y && el.attributes._orig_x) {
+				var params = get_params()
+				params.x = el.attributes._orig_x.value;
+				params.y = el.attributes.y.value;
+				history.replaceState(null, null, parse_params(params));
+			}
+		}
+		else if (e.target.id == "unzoom") clearzoom();
+		else if (e.target.id == "search") search_prompt();
+		else if (e.target.id == "ignorecase") toggle_ignorecase();
+	}, false)
+
+	// mouse-over for info
+	// show
+	window.addEventListener("mouseover", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = "Function: " + g_to_text(target);
+	}, false)
+
+	// clear
+	window.addEventListener("mouseout", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = ' ';
+	}, false)
+
+	// ctrl-F for search
+	// ctrl-I to toggle case-sensitive search
+	window.addEventListener("keydown",function (e) {
+		if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+			e.preventDefault();
+			search_prompt();
+		}
+		else if (e.ctrlKey && e.keyCode === 73) {
+			e.preventDefault();
+			toggle_ignorecase();
+		}
+	}, false)
+
+	// functions
+	function get_params() {
+		var params = {};
+		var paramsarr = window.location.search.substr(1).split('&');
+		for (var i = 0; i < paramsarr.length; ++i) {
+			var tmp = paramsarr[i].split("=");
+			if (!tmp[0] || !tmp[1]) continue;
+			params[tmp[0]]  = decodeURIComponent(tmp[1]);
+		}
+		return params;
+	}
+	function parse_params(params) {
+		var uri = "?";
+		for (var key in params) {
+			uri += key + '=' + encodeURIComponent(params[key]) + '&';
+		}
+		if (uri.slice(-1) == "&")
+			uri = uri.substring(0, uri.length - 1);
+		if (uri == '?')
+			uri = window.location.href.split('?')[0];
+		return uri;
+	}
+	function find_child(node, selector) {
+		var children = node.querySelectorAll(selector);
+		if (children.length) return children[0];
+	}
+	function find_group(node) {
+		var parent = node.parentElement;
+		if (!parent) return;
+		if (parent.id == "frames") return node;
+		return find_group(parent);
+	}
+	function orig_save(e, attr, val) {
+		if (e.attributes["_orig_" + attr] != undefined) return;
+		if (e.attributes[attr] == undefined) return;
+		if (val == undefined) val = e.attributes[attr].value;
+		e.setAttribute("_orig_" + attr, val);
+	}
+	function orig_load(e, attr) {
+		if (e.attributes["_orig_"+attr] == undefined) return;
+		e.attributes[attr].value = e.attributes["_orig_" + attr].value;
+		e.removeAttribute("_orig_"+attr);
+	}
+	function g_to_text(e) {
+		var text = find_child(e, "title").firstChild.nodeValue;
+		return (text)
+	}
+	function g_to_func(e) {
+		var func = g_to_text(e);
+		// if there's any manipulation we want to do to the function
+		// name before it's searched, do it here before returning.
+		return (func);
+	}
+	function update_text(e) {
+		var r = find_child(e, "rect");
+		var t = find_child(e, "text");
+		var w = parseFloat(r.attributes.width.value) -3;
+		var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+		t.attributes.x.value = parseFloat(r.attributes.x.value) + 3;
+
+		// Smaller than this size won't fit anything
+		if (w < 2 * 12 * 0.59) {
+			t.textContent = "";
+			return;
+		}
+
+		t.textContent = txt;
+		var sl = t.getSubStringLength(0, txt.length);
+		// check if only whitespace or if we can fit the entire string into width w
+		if (/^ *$/.test(txt) || sl < w)
+			return;
+
+		// this isn't perfect, but gives a good starting point
+		// and avoids calling getSubStringLength too often
+		var start = Math.floor((w/sl) * txt.length);
+		for (var x = start; x > 0; x = x-2) {
+			if (t.getSubStringLength(0, x + 2) <= w) {
+				t.textContent = txt.substring(0, x) + "..";
+				return;
+			}
+		}
+		t.textContent = "";
+	}
+
+	// zoom
+	function zoom_reset(e) {
+		if (e.attributes != undefined) {
+			orig_load(e, "x");
+			orig_load(e, "width");
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_reset(c[i]);
+		}
+	}
+	function zoom_child(e, x, ratio) {
+		if (e.attributes != undefined) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = (parseFloat(e.attributes.x.value) - x - 10) * ratio + 10;
+				if (e.tagName == "text")
+					e.attributes.x.value = find_child(e.parentNode, "rect[x]").attributes.x.value + 3;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseFloat(e.attributes.width.value) * ratio;
+			}
+		}
+
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_child(c[i], x - 10, ratio);
+		}
+	}
+	function zoom_parent(e) {
+		if (e.attributes) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = 10;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseInt(svg.width.baseVal.value) - (10 * 2);
+			}
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_parent(c[i]);
+		}
+	}
+	function zoom(node) {
+		var attr = find_child(node, "rect").attributes;
+		var width = parseFloat(attr.width.value);
+		var xmin = parseFloat(attr.x.value);
+		var xmax = parseFloat(xmin + width);
+		var ymin = parseFloat(attr.y.value);
+		var ratio = (svg.width.baseVal.value - 2 * 10) / width;
+
+		// XXX: Workaround for JavaScript float issues (fix me)
+		var fudge = 0.0001;
+
+		unzoombtn.classList.remove("hide");
+
+		var el = document.getElementById("frames").children;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var a = find_child(e, "rect").attributes;
+			var ex = parseFloat(a.x.value);
+			var ew = parseFloat(a.width.value);
+			var upstack;
+			// Is it an ancestor
+			if (0 == 0) {
+				upstack = parseFloat(a.y.value) > ymin;
+			} else {
+				upstack = parseFloat(a.y.value) < ymin;
+			}
+			if (upstack) {
+				// Direct ancestor
+				if (ex <= xmin && (ex+ew+fudge) >= xmax) {
+					e.classList.add("parent");
+					zoom_parent(e);
+					update_text(e);
+				}
+				// not in current path
+				else
+					e.classList.add("hide");
+			}
+			// Children maybe
+			else {
+				// no common path
+				if (ex < xmin || ex + fudge >= xmax) {
+					e.classList.add("hide");
+				}
+				else {
+					zoom_child(e, xmin, ratio);
+					update_text(e);
+				}
+			}
+		}
+		search();
+	}
+	function unzoom(dont_update_text) {
+		unzoombtn.classList.add("hide");
+		var el = document.getElementById("frames").children;
+		for(var i = 0; i < el.length; i++) {
+			el[i].classList.remove("parent");
+			el[i].classList.remove("hide");
+			zoom_reset(el[i]);
+			if(!dont_update_text) update_text(el[i]);
+		}
+		search();
+	}
+	function clearzoom() {
+		unzoom();
+
+		// remove zoom state
+		var params = get_params();
+		if (params.x) delete params.x;
+		if (params.y) delete params.y;
+		history.replaceState(null, null, parse_params(params));
+	}
+
+	// search
+	function toggle_ignorecase() {
+		ignorecase = !ignorecase;
+		if (ignorecase) {
+			ignorecaseBtn.classList.add("show");
+		} else {
+			ignorecaseBtn.classList.remove("show");
+		}
+		reset_search();
+		search();
+	}
+	function reset_search() {
+		var el = document.querySelectorAll("#frames rect");
+		for (var i = 0; i < el.length; i++) {
+			orig_load(el[i], "fill")
+		}
+		var params = get_params();
+		delete params.s;
+		history.replaceState(null, null, parse_params(params));
+	}
+	function search_prompt() {
+		if (!searching) {
+			var term = prompt("Enter a search term (regexp " +
+			    "allowed, eg: ^ext4_)"
+			    + (ignorecase ? ", ignoring case" : "")
+			    + "\nPress Ctrl-i to toggle case sensitivity", "");
+			if (term != null) search(term);
+		} else {
+			reset_search();
+			searching = 0;
+			currentSearchTerm = null;
+			searchbtn.classList.remove("show");
+			searchbtn.firstChild.nodeValue = "Search"
+			matchedtxt.classList.add("hide");
+			matchedtxt.firstChild.nodeValue = ""
+		}
+	}
+	function search(term) {
+		if (term) currentSearchTerm = term;
+		if (currentSearchTerm === null) return;
+
+		var re = new RegExp(currentSearchTerm, ignorecase ? 'i' : '');
+		var el = document.getElementById("frames").children;
+		var matches = new Object();
+		var maxwidth = 0;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var func = g_to_func(e);
+			var rect = find_child(e, "rect");
+			if (func == null || rect == null)
+				continue;
+
+			// Save max width. Only works as we have a root frame
+			var w = parseFloat(rect.attributes.width.value);
+			if (w > maxwidth)
+				maxwidth = w;
+
+			if (func.match(re)) {
+				// highlight
+				var x = parseFloat(rect.attributes.x.value);
+				orig_save(rect, "fill");
+				rect.attributes.fill.value = "rgb(230,0,230)";
+
+				// remember matches
+				if (matches[x] == undefined) {
+					matches[x] = w;
+				} else {
+					if (w > matches[x]) {
+						// overwrite with parent
+						matches[x] = w;
+					}
+				}
+				searching = 1;
+			}
+		}
+		if (!searching)
+			return;
+		var params = get_params();
+		params.s = currentSearchTerm;
+		history.replaceState(null, null, parse_params(params));
+
+		searchbtn.classList.add("show");
+		searchbtn.firstChild.nodeValue = "Reset Search";
+
+		// calculate percent matched, excluding vertical overlap
+		var count = 0;
+		var lastx = -1;
+		var lastw = 0;
+		var keys = Array();
+		for (k in matches) {
+			if (matches.hasOwnProperty(k))
+				keys.push(k);
+		}
+		// sort the matched frames by their x location
+		// ascending, then width descending
+		keys.sort(function(a, b){
+			return a - b;
+		});
+		// Step through frames saving only the biggest bottom-up frames
+		// thanks to the sort order. This relies on the tree property
+		// where children are always smaller than their parents.
+		var fudge = 0.0001;	// JavaScript floating point
+		for (var k in keys) {
+			var x = parseFloat(keys[k]);
+			var w = matches[keys[k]];
+			if (x >= lastx + lastw - fudge) {
+				count += w;
+				lastx = x;
+				lastw = w;
+			}
+		}
+		// display matched percent
+		matchedtxt.classList.remove("hide");
+		var pct = 100 * count / maxwidth;
+		if (pct != 100) pct = pct.toFixed(1)
+		matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+	}
+]]>
+</script>
+<rect x="0.0" y="0" width="1600.0" height="830.0" fill="url(#background)"  />
+<text id="title" x="800.00" y="24" >rust-rel-stripped [EH] - Wolfi Distroless (97 Hz)</text>
+<text id="subtitle" x="800.00" y="48" >samples=1456 | root_reached=100.0% | avg_depth=26.9 (expanded 37.5) | inlines=15426 | sym=100.0%</text>
+<text id="details" x="10.00" y="813" > </text>
+<text id="unzoom" x="10.00" y="24" class="hide">Reset Zoom</text>
+<text id="search" x="1490.00" y="24" >Search</text>
+<text id="ignorecase" x="1574.00" y="24" >ic</text>
+<text id="matched" x="1490.00" y="813" > </text>
+<g id="frames">
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="122.9" y="333" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="125.86" y="343.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="191.2" y="317" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="194.22" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="230.3" y="253" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="233.29" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="431.0" y="253" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="434.04" y="263.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (6 samples, 0.41%)</title><rect x="31.7" y="333" width="6.5" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="34.70" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="672.0" y="157" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="674.95" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="58.8" y="349" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="61.83" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (5 samples, 0.34%)</title><rect x="163.0" y="301" width="5.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="166.01" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="1240.6" y="77" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1243.58" y="87.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="325.8" y="253" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="328.78" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt; as core::cmp::PartialEq&gt;::eq [inlined] (non_null.rs) (2 samples, 0.14%)</title><rect x="947.6" y="141" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="950.58" y="151.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (1 samples, 0.07%)</title><rect x="299.7" y="285" width="1.1" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="302.74" y="295.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="565.6" y="141" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="568.60" y="151.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="101.2" y="349" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="104.15" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="228.1" y="285" width="6.5" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="231.12" y="295.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="177.1" y="285" width="3.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="180.12" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="1521.6" y="109" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1524.63" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="375.7" y="253" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="378.70" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (31 samples, 2.13%)</title><rect x="159.8" y="349" width="33.6" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="162.75" y="359.5" >&lt;r..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="450.6" y="173" width="2.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="453.58" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="332.3" y="253" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="335.29" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="147.8" y="333" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="150.82" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="1570.5" y="413" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1573.47" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="950.8" y="109" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="953.84" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1467.4" y="125" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1470.38" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (19 samples, 1.30%)</title><rect x="898.7" y="141" width="20.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="901.75" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="82.7" y="333" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="85.71" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="263.9" y="317" width="4.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="266.93" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="440.8" y="189" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="443.81" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (3 samples, 0.21%)</title><rect x="972.5" y="173" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="975.54" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="249.8" y="269" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="252.82" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt;&gt;::add [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="1125.5" y="125" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1128.55" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (9 samples, 0.62%)</title><rect x="1095.2" y="125" width="9.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1098.16" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="955.2" y="141" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="958.18" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u8&gt;::is_ascii_digit [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="1539.0" y="125" width="3.3" height="15.0" fill="rgb(243,168,42)" rx="2" ry="2" />
+<text  x="1542.00" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="574.3" y="205" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="577.29" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="663.3" y="141" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="666.27" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="443.0" y="173" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="445.98" y="183.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="58.8" y="333" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="61.83" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (79 samples, 5.43%)</title><rect x="586.2" y="173" width="85.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="589.22" y="183.5" >&lt;rust_app:..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="58.8" y="365" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="61.83" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="334.5" y="253" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="337.46" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (35 samples, 2.40%)</title><rect x="117.4" y="381" width="38.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="120.43" y="391.5" >rus..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="423.4" y="189" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="426.45" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="67.5" y="365" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="70.51" y="375.5" ></text>
+</g>
+<g >
+<title>__libc_start_main_impl (1,456 samples, 100.00%)</title><rect x="10.0" y="749" width="1580.0" height="15.0" fill="rgb(238,154,36)" rx="2" ry="2" />
+<text  x="13.00" y="759.5" >__libc_start_main_impl</text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="168.4" y="317" width="6.5" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="171.43" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (3 samples, 0.21%)</title><rect x="1539.0" y="141" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1542.00" y="151.5" ></text>
+</g>
+<g >
+<title>std::panicking::catch_unwind::&lt;i32, &amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync&gt; [inlined] (panicking.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="605" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="615.5" >std::panicking::catch_unwind::&lt;i32, &amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync&gt; [inlined] (panicking.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="565.6" y="157" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="568.60" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="919.4" y="157" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="922.37" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="301.9" y="301" width="4.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="304.91" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="1569.4" y="397" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1572.38" y="407.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="220.5" y="317" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="223.52" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1585.7" y="397" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1588.66" y="407.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="461.4" y="205" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="464.43" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="158.7" y="365" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="161.67" y="375.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (25 samples, 1.72%)</title><rect x="42.6" y="397" width="27.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="45.55" y="407.5" >&lt;..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (6 samples, 0.41%)</title><rect x="665.4" y="125" width="6.6" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="668.44" y="135.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (2 samples, 0.14%)</title><rect x="1470.6" y="125" width="2.2" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="1473.63" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="543.9" y="173" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="546.90" y="183.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="68.6" y="333" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="71.60" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="384.4" y="269" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="387.38" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (15 samples, 1.03%)</title><rect x="1131.0" y="157" width="16.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1133.98" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="138.0" y="333" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="141.05" y="343.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="188.0" y="285" width="3.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="190.97" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="119.6" y="333" width="3.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="122.60" y="343.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="658.9" y="157" width="5.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="661.93" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (31 samples, 2.13%)</title><rect x="272.6" y="317" width="33.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="275.61" y="327.5" >ru..</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (26 samples, 1.79%)</title><rect x="436.5" y="221" width="28.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="439.47" y="231.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;fn() as core::ops::function::FnOnce&lt;()&gt;&gt;::call_once [inlined] (function.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="525" width="1580.0" height="15.0" fill="rgb(243,208,42)" rx="2" ry="2" />
+<text  x="13.00" y="535.5" >&lt;fn() as core::ops::function::FnOnce&lt;()&gt;&gt;::call_once [inlined] (function.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (29 samples, 1.99%)</title><rect x="830.4" y="141" width="31.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="833.38" y="151.5" >ru..</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,190 samples, 81.73%)</title><rect x="270.4" y="333" width="1291.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="273.44" y="343.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (201 samples, 13.80%)</title><rect x="708.8" y="173" width="218.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="711.85" y="183.5" >&lt;rust_app::Sha256&gt;::finalize..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="298.7" y="237" width="1.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="301.65" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::new [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="1115.8" y="157" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1118.78" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (39 samples, 2.68%)</title><rect x="385.5" y="237" width="42.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="388.47" y="247.5" >&lt;ru..</text>
+</g>
+<g >
+<title>std::panicking::catch_unwind::do_call::&lt;std::rt::lang_start_internal::{closure#0}, isize&gt; [inlined] (panicking.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="653" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="663.5" >std::panicking::catch_unwind::do_call::&lt;std::rt::lang_start_internal::{closure#0}, isize&gt; [inlined] (panicking.rs)</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (1 samples, 0.07%)</title><rect x="273.7" y="237" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="276.70" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="949.8" y="141" width="3.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="952.75" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (298 samples, 20.47%)</title><rect x="1149.4" y="141" width="323.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1152.42" y="151.5" >&lt;rust_app::Sha256&gt;::finalize (main.rs)</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (2 samples, 0.14%)</title><rect x="119.6" y="301" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="122.60" y="311.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (17 samples, 1.17%)</title><rect x="19.8" y="381" width="18.4" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="22.77" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (10 samples, 0.69%)</title><rect x="1429.4" y="93" width="10.8" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1432.40" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="198.8" y="349" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="201.82" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (7 samples, 0.48%)</title><rect x="401.7" y="221" width="7.6" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="404.74" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="82.7" y="349" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="85.71" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (28 samples, 1.92%)</title><rect x="311.7" y="269" width="30.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="314.68" y="279.5" >&lt;r..</text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="252.0" y="285" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="254.99" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (15 samples, 1.03%)</title><rect x="594.9" y="157" width="16.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="597.90" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="204.2" y="269" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="207.24" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="375.7" y="221" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="378.70" y="231.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (7 samples, 0.48%)</title><rect x="1104.9" y="125" width="7.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1107.93" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="260.7" y="285" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="263.67" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (4 samples, 0.27%)</title><rect x="527.6" y="141" width="4.4" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="530.62" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (5 samples, 0.34%)</title><rect x="77.3" y="349" width="5.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="80.28" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (2 samples, 0.14%)</title><rect x="48.0" y="333" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="50.98" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="119.6" y="317" width="3.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="122.60" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="672.0" y="141" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="674.95" y="151.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="215.1" y="301" width="5.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="218.10" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1,403 samples, 96.36%)</title><rect x="42.6" y="445" width="1522.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="45.55" y="455.5" >rust_app::parse_array (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,083 samples, 74.38%)</title><rect x="384.4" y="285" width="1175.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="387.38" y="295.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_value (main.rs) (1 samples, 0.07%)</title><rect x="1554.2" y="189" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1557.19" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="1575.9" y="413" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1578.89" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="566.7" y="173" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="569.69" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (6 samples, 0.41%)</title><rect x="1542.3" y="157" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1545.25" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (22 samples, 1.51%)</title><rect x="1199.3" y="77" width="23.9" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1202.34" y="87.5" >&lt;..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (33 samples, 2.27%)</title><rect x="1363.2" y="77" width="35.8" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1366.20" y="87.5" >cor..</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (1 samples, 0.07%)</title><rect x="350.7" y="205" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="353.74" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (8 samples, 0.55%)</title><rect x="674.1" y="189" width="8.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="677.12" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="357.3" y="237" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="360.25" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="185.8" y="317" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="188.80" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (34 samples, 2.34%)</title><rect x="1314.4" y="109" width="36.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1317.37" y="119.5" >rus..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="341.0" y="221" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="343.98" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (33 samples, 2.27%)</title><rect x="72.9" y="381" width="35.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="75.94" y="391.5" >&lt;ru..</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="433.2" y="253" width="3.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="436.21" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="319.3" y="253" width="6.5" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="322.27" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="356.2" y="237" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="359.17" y="247.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="507.0" y="157" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="510.01" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="1011.6" y="93" width="6.5" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1014.61" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (7 samples, 0.48%)</title><rect x="664.4" y="157" width="7.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="667.35" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="230.3" y="237" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="233.29" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="459.3" y="205" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="462.26" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1467.4" y="93" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1470.38" y="103.5" ></text>
+</g>
+<g >
+<title>core::slice::copy_from_slice_impl::&lt;u8&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="347.5" y="237" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="350.49" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (2 samples, 0.14%)</title><rect x="947.6" y="157" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="950.58" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="424.5" y="221" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="427.53" y="231.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="507.0" y="189" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="510.01" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="546.1" y="157" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="549.07" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::main (main.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="509" width="1580.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="13.00" y="519.5" >rust_app::main (main.rs)</text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (93 samples, 6.39%)</title><rect x="581.9" y="205" width="100.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="584.88" y="215.5" >rust_app::di..</text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="96.8" y="349" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="99.81" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="50.2" y="317" width="2.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="53.15" y="327.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="135.9" y="301" width="2.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="138.88" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (8 samples, 0.55%)</title><rect x="393.1" y="221" width="8.6" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="396.06" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (4 samples, 0.27%)</title><rect x="479.9" y="157" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="482.88" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (18 samples, 1.24%)</title><rect x="201.0" y="317" width="19.5" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="203.99" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (29 samples, 1.99%)</title><rect x="310.6" y="301" width="31.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="313.59" y="311.5" >ru..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="954.1" y="141" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="957.09" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (48 samples, 3.30%)</title><rect x="1472.8" y="141" width="52.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1475.80" y="151.5" >&lt;rust..</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="228.1" y="269" width="6.5" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="231.12" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="57.7" y="365" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="60.75" y="375.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="83.8" y="349" width="5.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="86.79" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="222.7" y="333" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="225.69" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="61.0" y="349" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="64.00" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (11 samples, 0.76%)</title><rect x="907.4" y="125" width="12.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="910.43" y="135.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="329.0" y="221" width="3.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="332.04" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (1 samples, 0.07%)</title><rect x="305.2" y="285" width="1.0" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="308.16" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="275.9" y="269" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="278.87" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="440.8" y="205" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="443.81" y="215.5" ></text>
+</g>
+<g >
+<title>__memmove_avx_unaligned_erms (1 samples, 0.07%)</title><rect x="35.0" y="301" width="1.0" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="37.96" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (31 samples, 2.13%)</title><rect x="475.5" y="221" width="33.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="478.54" y="231.5" >&lt;r..</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::push_digest [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1527.1" y="141" width="1.0" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1530.06" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (2 samples, 0.14%)</title><rect x="380.0" y="253" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="383.04" y="263.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="214.0" y="269" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="217.01" y="279.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="411.5" y="189" width="3.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="414.51" y="199.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="553.7" y="141" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="556.67" y="151.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (9 samples, 0.62%)</title><rect x="28.4" y="349" width="9.8" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="31.45" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="649.2" y="141" width="6.5" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="652.16" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt;&gt;::add [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="381.1" y="237" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="384.13" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="121.8" y="301" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="124.77" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="382.2" y="269" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="385.21" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (20 samples, 1.37%)</title><rect x="730.5" y="125" width="21.8" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="733.55" y="135.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="1011.6" y="77" width="6.5" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1014.61" y="87.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (10 samples, 0.69%)</title><rect x="1429.4" y="77" width="10.8" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1432.40" y="87.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="91.4" y="317" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="94.39" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (3 samples, 0.21%)</title><rect x="77.3" y="317" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="80.28" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (1 samples, 0.07%)</title><rect x="949.8" y="109" width="1.0" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="952.75" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="1584.6" y="413" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1587.57" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (282 samples, 19.37%)</title><rect x="1161.4" y="125" width="306.0" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1164.36" y="135.5" >&lt;rust_app::Sha256&gt;::compress (main.rs)</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (13 samples, 0.89%)</title><rect x="730.5" y="109" width="14.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="733.55" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="193.4" y="349" width="4.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="196.39" y="359.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (902 samples, 61.95%)</title><rect x="576.5" y="221" width="978.8" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="579.46" y="231.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="157.6" y="381" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="160.58" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="318.2" y="205" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="321.19" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::run_benchmark_loop (main.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="493" width="1580.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="13.00" y="503.5" >rust_app::run_benchmark_loop (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="338.8" y="253" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="341.80" y="263.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="148.9" y="301" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="151.90" y="311.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (1 samples, 0.07%)</title><rect x="221.6" y="317" width="1.1" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="224.61" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="329.0" y="237" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="332.04" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1018.1" y="109" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1021.12" y="119.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (12 samples, 0.82%)</title><rect x="1052.8" y="93" width="13.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1055.84" y="103.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (11 samples, 0.76%)</title><rect x="907.4" y="109" width="12.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="910.43" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="237.9" y="285" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="240.88" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="122.9" y="301" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="125.86" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="201.0" y="285" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="203.99" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (22 samples, 1.51%)</title><rect x="1399.0" y="109" width="23.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1402.01" y="119.5" >r..</text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (55 samples, 3.78%)</title><rect x="514.6" y="221" width="59.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="517.60" y="231.5" >rust_a..</text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="370.3" y="237" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="373.27" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,038 samples, 71.29%)</title><rect x="432.1" y="269" width="1126.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="435.13" y="279.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="205.3" y="269" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="208.33" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="383.3" y="253" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="386.30" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="498.3" y="189" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="501.32" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (12 samples, 0.82%)</title><rect x="1069.1" y="109" width="13.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1072.12" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="210.8" y="301" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="213.76" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (33 samples, 2.27%)</title><rect x="346.4" y="285" width="35.8" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="349.40" y="295.5" >rus..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="410.4" y="221" width="4.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="413.43" y="231.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="1518.4" y="109" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1521.38" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (14 samples, 0.96%)</title><rect x="631.8" y="157" width="15.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="634.80" y="167.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="1577.0" y="381" width="2.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1579.98" y="391.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,154 samples, 79.26%)</title><rect x="308.4" y="317" width="1252.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="311.42" y="327.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt;&gt;::add [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="1505.4" y="109" width="1.0" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1508.36" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="148.9" y="317" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="151.90" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (39 samples, 2.68%)</title><rect x="225.9" y="333" width="42.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="228.95" y="343.5" >rus..</text>
+</g>
+<g >
+<title>rust_app::mix64 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="511.3" y="221" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="514.35" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (30 samples, 2.06%)</title><rect x="160.8" y="333" width="32.6" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="163.84" y="343.5" >&lt;r..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="373.5" y="205" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="376.53" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (8 samples, 0.55%)</title><rect x="393.1" y="205" width="8.6" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="396.06" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::stage_finalize_iter (main.rs) (23 samples, 1.58%)</title><rect x="1565.0" y="461" width="25.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1568.04" y="471.5" >r..</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (33 samples, 2.27%)</title><rect x="227.0" y="317" width="35.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="230.03" y="327.5" >&lt;ru..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="93.6" y="333" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="96.56" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="344.2" y="285" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="347.23" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (43 samples, 2.95%)</title><rect x="1244.9" y="109" width="46.7" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1247.92" y="119.5" >&lt;u32..</text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="374.6" y="237" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="377.62" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;[u8]&gt;::copy_from_slice [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="347.5" y="253" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="350.49" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="655.7" y="157" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="658.67" y="167.5" ></text>
+</g>
+<g >
+<title>std::rt::lang_start::&lt;()&gt;::{closure#0} (rt.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="557" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="567.5" >std::rt::lang_start::&lt;()&gt;::{closure#0} (rt.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="107.7" y="365" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="110.66" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::mix64 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="269.4" y="301" width="1.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="272.35" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (25 samples, 1.72%)</title><rect x="42.6" y="381" width="27.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="45.55" y="391.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="443.0" y="205" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="445.98" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (33 samples, 2.27%)</title><rect x="227.0" y="301" width="35.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="230.03" y="311.5" >&lt;ru..</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,121 samples, 76.99%)</title><rect x="344.2" y="301" width="1216.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="347.23" y="311.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="177.1" y="301" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="180.12" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="350.7" y="221" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="353.74" y="231.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="146.7" y="301" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="149.73" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (29 samples, 1.99%)</title><rect x="346.4" y="269" width="31.5" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="349.40" y="279.5" >&lt;r..</text>
+</g>
+<g >
+<title>__libc_start_call_main (1,456 samples, 100.00%)</title><rect x="10.0" y="733" width="1580.0" height="15.0" fill="rgb(247,154,46)" rx="2" ry="2" />
+<text  x="13.00" y="743.5" >__libc_start_call_main</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="955.2" y="109" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="958.18" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (1 samples, 0.07%)</title><rect x="1125.5" y="141" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1128.55" y="151.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (5 samples, 0.34%)</title><rect x="1107.1" y="93" width="5.4" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1110.10" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="69.7" y="397" width="3.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="72.68" y="407.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="1040.9" y="125" width="5.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1043.91" y="135.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="409.3" y="189" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="412.34" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="953.0" y="141" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="956.01" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="919.4" y="125" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="922.37" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="559.1" y="173" width="5.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="562.09" y="183.5" ></text>
+</g>
+<g >
+<title>std::panicking::catch_unwind::&lt;isize, std::rt::lang_start_internal::{closure#0}&gt; [inlined] (panicking.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="669" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="679.5" >std::panicking::catch_unwind::&lt;isize, std::rt::lang_start_internal::{closure#0}&gt; [inlined] (panicking.rs)</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (5 samples, 0.34%)</title><rect x="77.3" y="333" width="5.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="80.28" y="343.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (23 samples, 1.58%)</title><rect x="199.9" y="349" width="25.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="202.90" y="359.5" >r..</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (20 samples, 1.37%)</title><rect x="730.5" y="141" width="21.8" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="733.55" y="151.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1112.5" y="109" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1115.53" y="119.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="1517.3" y="77" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1520.29" y="87.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="274.8" y="237" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="277.78" y="247.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (4 samples, 0.27%)</title><rect x="363.8" y="205" width="4.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="366.76" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="204.2" y="253" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="207.24" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (33 samples, 2.27%)</title><rect x="1363.2" y="93" width="35.8" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1366.20" y="103.5" >&lt;u3..</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (9 samples, 0.62%)</title><rect x="949.8" y="157" width="9.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="952.75" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (1 samples, 0.07%)</title><rect x="40.4" y="413" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="43.38" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="165.2" y="285" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="168.18" y="295.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="192.3" y="285" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="195.31" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (21 samples, 1.44%)</title><rect x="199.9" y="333" width="22.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="202.90" y="343.5" >&lt;..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="550.4" y="173" width="4.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="553.41" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="368.1" y="237" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="371.10" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="309.5" y="301" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="312.51" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (20 samples, 1.37%)</title><rect x="1019.2" y="125" width="21.7" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1022.20" y="135.5" >&lt;..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="241.1" y="253" width="3.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="244.14" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="287.8" y="269" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="290.80" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="268.3" y="333" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="271.27" y="343.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (14 samples, 0.96%)</title><rect x="787.0" y="141" width="15.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="789.98" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (17 samples, 1.17%)</title><rect x="999.7" y="125" width="18.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1002.67" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1523.8" y="109" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1526.80" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="273.7" y="253" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="276.70" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="975.8" y="189" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="978.80" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="350.7" y="237" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="353.74" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="409.3" y="221" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="412.34" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (13 samples, 0.89%)</title><rect x="484.2" y="189" width="14.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="487.22" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="507.0" y="173" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="510.01" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (4 samples, 0.27%)</title><rect x="393.1" y="189" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="396.06" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (40 samples, 2.75%)</title><rect x="385.5" y="253" width="43.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="388.47" y="263.5" >&lt;rus..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="919.4" y="141" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="922.37" y="151.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="210.8" y="269" width="2.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="213.76" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (2 samples, 0.14%)</title><rect x="1504.3" y="125" width="2.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1507.27" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1018.1" y="125" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1021.12" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (38 samples, 2.61%)</title><rect x="1199.3" y="93" width="41.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1202.34" y="103.5" >&lt;co..</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (15 samples, 1.03%)</title><rect x="689.3" y="189" width="16.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="692.31" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (7 samples, 0.48%)</title><rect x="744.7" y="109" width="7.6" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="747.66" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="197.7" y="365" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="200.73" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,375 samples, 94.44%)</title><rect x="72.9" y="413" width="1492.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="75.94" y="423.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="62.1" y="365" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="65.09" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="280.2" y="269" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="283.21" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::mix64 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="974.7" y="157" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="977.71" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (10 samples, 0.69%)</title><rect x="1528.1" y="141" width="10.9" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1531.15" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="397.4" y="189" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="400.40" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="503.7" y="189" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="506.75" y="199.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (11 samples, 0.76%)</title><rect x="26.3" y="365" width="11.9" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="29.28" y="375.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="312.8" y="237" width="6.5" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="315.76" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (28 samples, 1.92%)</title><rect x="436.5" y="253" width="30.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="439.47" y="263.5" >ru..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="363.8" y="221" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="366.76" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="427.8" y="237" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="430.79" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (5 samples, 0.34%)</title><rect x="163.0" y="317" width="5.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="166.01" y="327.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="426.7" y="189" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="429.70" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="604.7" y="109" width="6.5" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="607.67" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="443.0" y="189" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="445.98" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="312.8" y="253" width="6.5" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="315.76" y="263.5" ></text>
+</g>
+<g >
+<title>all (1,456 samples, 100%)</title><rect x="10.0" y="781" width="1580.0" height="15.0" fill="rgb(255,230,55)" rx="2" ry="2" />
+<text  x="13.00" y="791.5" ></text>
+</g>
+<g >
+<title>std::sys::backtrace::__rust_begin_short_backtrace::&lt;fn(), ()&gt; (backtrace.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="541" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="551.5" >std::sys::backtrace::__rust_begin_short_backtrace::&lt;fn(), ()&gt; (backtrace.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1517.3" y="93" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1520.29" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="672.0" y="173" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="674.95" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (118 samples, 8.10%)</title><rect x="987.7" y="157" width="128.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="990.73" y="167.5" >&lt;rust_app::Sha25..</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (9 samples, 0.62%)</title><rect x="594.9" y="125" width="9.8" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="597.90" y="135.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="93.6" y="317" width="3.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="96.56" y="327.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (22 samples, 1.51%)</title><rect x="838.0" y="109" width="23.9" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="840.98" y="119.5" >c..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="463.6" y="173" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="466.60" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="156.5" y="365" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="159.50" y="375.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (30 samples, 2.06%)</title><rect x="476.6" y="205" width="32.6" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="479.62" y="215.5" >&lt;r..</text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt; as core::cmp::PartialEq&gt;::eq [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="681.7" y="157" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="684.72" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (392 samples, 26.92%)</title><rect x="1126.6" y="173" width="425.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1129.63" y="183.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="192.3" y="301" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="195.31" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="48.0" y="349" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="50.98" y="359.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="450.6" y="205" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="453.58" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="957.3" y="125" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="960.35" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="146.7" y="317" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="149.73" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="294.3" y="269" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="297.31" y="279.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (4 samples, 0.27%)</title><rect x="1100.6" y="93" width="4.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1103.59" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="255.2" y="269" width="5.5" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="258.25" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (234 samples, 16.07%)</title><rect x="705.6" y="189" width="253.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="708.59" y="199.5" >rust_app::digest_string_node (mai..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="261.8" y="253" width="1.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="264.76" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1018.1" y="93" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1021.12" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="240.1" y="285" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="243.05" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="539.6" y="173" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="542.56" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (8 samples, 0.55%)</title><rect x="123.9" y="333" width="8.7" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="126.94" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="553.7" y="157" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="556.67" y="167.5" ></text>
+</g>
+<g >
+<title>std::panicking::catch_unwind::do_call::&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync, i32&gt; [inlined] (panicking.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="589" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="599.5" >std::panicking::catch_unwind::do_call::&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync, i32&gt; [inlined] (panicking.rs)</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="115.3" y="381" width="2.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="118.26" y="391.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1574.8" y="413" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1577.81" y="423.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (961 samples, 66.00%)</title><rect x="512.4" y="237" width="1042.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="515.43" y="247.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="956.3" y="141" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="959.26" y="151.5" ></text>
+</g>
+<g >
+<title>__libc_malloc2 (1 samples, 0.07%)</title><rect x="13.3" y="445" width="1.0" height="15.0" fill="rgb(252,154,52)" rx="2" ry="2" />
+<text  x="16.26" y="455.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1518.4" y="93" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1521.38" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;u64&gt;::wrapping_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="974.7" y="141" width="1.1" height="15.0" fill="rgb(243,175,42)" rx="2" ry="2" />
+<text  x="977.71" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (28 samples, 1.92%)</title><rect x="436.5" y="237" width="30.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="439.47" y="247.5" >&lt;r..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="1518.4" y="77" width="3.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1521.38" y="87.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="377.9" y="269" width="4.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="380.87" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="107.7" y="349" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="110.66" y="359.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="1523.8" y="77" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1526.80" y="87.5" ></text>
+</g>
+<g >
+<title>rust_app::mix64 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="155.4" y="381" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="158.41" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (15 samples, 1.03%)</title><rect x="611.2" y="157" width="16.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="614.18" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (1 samples, 0.07%)</title><rect x="1558.5" y="269" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1561.53" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (14 samples, 0.96%)</title><rect x="861.9" y="141" width="15.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="864.85" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="532.0" y="125" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="534.96" y="135.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (13 samples, 0.89%)</title><rect x="632.9" y="125" width="14.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="635.88" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="177.1" y="317" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="180.12" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="206.4" y="301" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="209.41" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (7 samples, 0.48%)</title><rect x="527.6" y="173" width="7.6" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="530.62" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="532.0" y="141" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="534.96" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="341.0" y="237" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="343.98" y="247.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="500.5" y="157" width="3.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="503.49" y="167.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="957.3" y="109" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="960.35" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (16 samples, 1.10%)</title><rect x="1524.9" y="157" width="17.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1527.89" y="167.5" ></text>
+</g>
+<g >
+<title>__qsort_r (26 samples, 1.79%)</title><rect x="12.2" y="461" width="28.2" height="15.0" fill="rgb(234,138,32)" rx="2" ry="2" />
+<text  x="15.17" y="471.5" >_..</text>
+</g>
+<g >
+<title>std::panic::catch_unwind::&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync, i32&gt; [inlined] (panic.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="621" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="631.5" >std::panic::catch_unwind::&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync, i32&gt; [inlined] (panic.rs)</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (3 samples, 0.21%)</title><rect x="201.0" y="269" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="203.99" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="427.8" y="221" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="430.79" y="231.5" ></text>
+</g>
+<g >
+<title>qsort_r_mergesort (24 samples, 1.65%)</title><rect x="14.3" y="445" width="26.1" height="15.0" fill="rgb(238,171,36)" rx="2" ry="2" />
+<text  x="17.34" y="455.5" >q..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="107.7" y="333" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="110.66" y="343.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (2 samples, 0.14%)</title><rect x="33.9" y="317" width="2.1" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="36.87" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="479.9" y="189" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="482.88" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="499.4" y="189" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="502.41" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="82.7" y="317" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="85.71" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (11 samples, 0.76%)</title><rect x="999.7" y="93" width="11.9" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1002.67" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::stage_parse_and_eval (main.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="477" width="1580.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="13.00" y="487.5" >rust_app::stage_parse_and_eval (main.rs)</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="139.1" y="301" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="142.13" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="174.9" y="317" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="177.95" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (43 samples, 2.95%)</title><rect x="520.0" y="189" width="46.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="523.03" y="199.5" >&lt;rus..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="562.3" y="157" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="565.35" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (15 samples, 1.03%)</title><rect x="594.9" y="141" width="16.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="597.90" y="151.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="61.0" y="333" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="64.00" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="1508.6" y="109" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1511.61" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="566.7" y="157" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="569.69" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1554.2" y="173" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1557.19" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="342.1" y="301" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="345.06" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::mix64 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="682.8" y="205" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="685.80" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (26 samples, 1.79%)</title><rect x="802.2" y="141" width="28.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="805.17" y="151.5" >r..</text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (16 samples, 1.10%)</title><rect x="1223.2" y="77" width="17.4" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1226.21" y="87.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (4 samples, 0.27%)</title><rect x="313.8" y="221" width="4.4" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="316.85" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="52.3" y="365" width="5.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="55.32" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (7 samples, 0.48%)</title><rect x="244.4" y="285" width="7.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="247.40" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="68.6" y="349" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="71.60" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (21 samples, 1.44%)</title><rect x="1565.0" y="429" width="22.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1568.04" y="439.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="375.7" y="237" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="378.70" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="297.6" y="269" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="300.57" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1 samples, 0.07%)</title><rect x="156.5" y="381" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="159.50" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (21 samples, 1.44%)</title><rect x="1565.0" y="445" width="22.8" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1568.04" y="455.5" >&lt;..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (5 samples, 0.34%)</title><rect x="180.4" y="285" width="5.4" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="183.37" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="306.2" y="317" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="309.25" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,232 samples, 84.62%)</title><rect x="224.9" y="349" width="1336.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="227.86" y="359.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (1 samples, 0.07%)</title><rect x="1559.6" y="285" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1562.62" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="306.2" y="301" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="309.25" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="382.2" y="285" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="385.21" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,338 samples, 91.90%)</title><rect x="113.1" y="397" width="1451.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="116.09" y="407.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="132.6" y="333" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="135.62" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="139.1" y="317" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="142.13" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (25 samples, 1.72%)</title><rect x="348.6" y="253" width="27.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="351.57" y="263.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="273.7" y="269" width="2.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="276.70" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="48.0" y="365" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="50.98" y="375.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (6 samples, 0.41%)</title><rect x="649.2" y="125" width="6.5" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="652.16" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="50.2" y="333" width="2.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="53.15" y="343.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="663.3" y="125" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="666.27" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1 samples, 0.07%)</title><rect x="510.3" y="237" width="1.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="513.26" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (1 samples, 0.07%)</title><rect x="1561.8" y="349" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1564.79" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt; as core::cmp::PartialEq&gt;::eq [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="1504.3" y="109" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1507.27" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="444.1" y="205" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="447.07" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="418.0" y="221" width="6.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="421.02" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u64&gt;::to_ne_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="1587.8" y="429" width="2.2" height="15.0" fill="rgb(243,175,42)" rx="2" ry="2" />
+<text  x="1590.83" y="439.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (30 samples, 2.06%)</title><rect x="118.5" y="349" width="32.6" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="121.52" y="359.5" >&lt;r..</text>
+</g>
+<g >
+<title>rust_app::parse_value (main.rs) (3 samples, 0.21%)</title><rect x="1548.8" y="157" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1551.76" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (1 samples, 0.07%)</title><rect x="1555.3" y="237" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1558.27" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1586.7" y="413" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1589.74" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="950.8" y="93" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="953.84" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1467.4" y="109" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1470.38" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="210.8" y="285" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="213.76" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="479.9" y="173" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="482.88" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="466.9" y="237" width="1.0" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="469.85" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (32 samples, 2.20%)</title><rect x="475.5" y="237" width="34.8" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="478.54" y="247.5" >ru..</text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="414.8" y="221" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="417.77" y="231.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (348 samples, 23.90%)</title><rect x="1147.3" y="157" width="377.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1150.25" y="167.5" >rust_app::digest_string_node (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,294 samples, 88.87%)</title><rect x="158.7" y="381" width="1404.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="161.67" y="391.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="151.1" y="365" width="4.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="154.07" y="375.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="1579.1" y="413" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1582.15" y="423.5" ></text>
+</g>
+<g >
+<title>std::panic::catch_unwind::&lt;std::rt::lang_start_internal::{closure#0}, isize&gt; [inlined] (panic.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="685" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="695.5" >std::panic::catch_unwind::&lt;std::rt::lang_start_internal::{closure#0}, isize&gt; [inlined] (panic.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="1240.6" y="109" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1243.58" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="209.7" y="301" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="212.67" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="298.7" y="253" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="301.65" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (2 samples, 0.14%)</title><rect x="40.4" y="445" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="43.38" y="455.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="1100.6" y="109" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1103.59" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="122.9" y="317" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="125.86" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="568.9" y="205" width="5.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="571.86" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="453.8" y="189" width="5.5" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="456.83" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (30 samples, 2.06%)</title><rect x="927.0" y="173" width="32.5" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="929.96" y="183.5" >&lt;r..</text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="463.6" y="205" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="466.60" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="464.7" y="205" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="467.68" y="215.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="562.3" y="141" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="565.35" y="151.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (12 samples, 0.82%)</title><rect x="1069.1" y="93" width="13.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1072.12" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (6 samples, 0.41%)</title><rect x="604.7" y="125" width="6.5" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="607.67" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;u64&gt;::to_le_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="1587.8" y="445" width="2.2" height="15.0" fill="rgb(243,175,42)" rx="2" ry="2" />
+<text  x="1590.83" y="455.5" ></text>
+</g>
+<g >
+<title>rust_app::cmp_u64_asc (main.rs) (1 samples, 0.07%)</title><rect x="39.3" y="413" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="42.30" y="423.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="363.8" y="237" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="366.76" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (2 samples, 0.14%)</title><rect x="1556.4" y="253" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1559.36" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="554.8" y="173" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="557.75" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="1523.8" y="93" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1526.80" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="467.9" y="253" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="470.94" y="263.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="217.3" y="269" width="3.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="220.27" y="279.5" ></text>
+</g>
+<g >
+<title>std::rt::lang_start_internal::{closure#0} [inlined] (rt.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="637" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="647.5" >std::rt::lang_start_internal::{closure#0} [inlined] (rt.rs)</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (2 samples, 0.14%)</title><rect x="249.8" y="253" width="2.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="252.82" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (2 samples, 0.14%)</title><rect x="440.8" y="173" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="443.81" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::cmp_u64_asc (main.rs) (2 samples, 0.14%)</title><rect x="36.0" y="317" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="39.04" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (2 samples, 0.14%)</title><rect x="40.4" y="429" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="43.38" y="439.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (35 samples, 2.40%)</title><rect x="159.8" y="365" width="37.9" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="162.75" y="375.5" >rus..</text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="143.5" y="333" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="146.48" y="343.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (24 samples, 1.65%)</title><rect x="14.3" y="429" width="26.1" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="17.34" y="439.5" >m..</text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (20 samples, 1.37%)</title><rect x="17.6" y="413" width="21.7" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="20.60" y="423.5" >m..</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,002 samples, 68.82%)</title><rect x="469.0" y="253" width="1087.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="472.02" y="263.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (2 samples, 0.14%)</title><rect x="574.3" y="221" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="577.29" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (85 samples, 5.84%)</title><rect x="581.9" y="189" width="92.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="584.88" y="199.5" >&lt;rust_app::..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="91.4" y="333" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="94.39" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1112.5" y="125" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1115.53" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="411.5" y="205" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="414.51" y="215.5" ></text>
+</g>
+<g >
+<title>std::rt::lang_start_internal (rt.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="701" width="1580.0" height="15.0" fill="rgb(243,146,42)" rx="2" ry="2" />
+<text  x="13.00" y="711.5" >std::rt::lang_start_internal (rt.rs)</text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="1509.7" y="109" width="5.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1512.70" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (8 samples, 0.55%)</title><rect x="647.0" y="157" width="8.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="649.99" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::new [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="262.8" y="317" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="265.84" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="1577.0" y="397" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1579.98" y="407.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="463.6" y="189" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="466.60" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="509.2" y="221" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="512.18" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (3 samples, 0.21%)</title><rect x="949.8" y="125" width="3.2" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="952.75" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="397.4" y="173" width="4.3" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="400.40" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (12 samples, 0.82%)</title><rect x="1454.4" y="93" width="13.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1457.35" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="261.8" y="269" width="1.0" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="264.76" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="450.6" y="189" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="453.58" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="566.7" y="189" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="569.69" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (7 samples, 0.48%)</title><rect x="527.6" y="157" width="7.6" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="530.62" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="134.8" y="333" width="3.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="137.79" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="428.9" y="253" width="2.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="431.87" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="423.4" y="205" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="426.45" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="1112.5" y="141" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1115.53" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="1508.6" y="93" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1511.61" y="103.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (24 samples, 1.65%)</title><rect x="273.7" y="285" width="26.0" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="276.70" y="295.5" >&lt;..</text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (36 samples, 2.47%)</title><rect x="72.9" y="397" width="39.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="75.94" y="407.5" >rus..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="426.7" y="205" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="429.70" y="215.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (5 samples, 0.34%)</title><rect x="255.2" y="253" width="5.5" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="258.25" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="329.0" y="253" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="332.04" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (9 samples, 0.62%)</title><rect x="976.9" y="173" width="9.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="979.88" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="627.5" y="157" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="630.46" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="188.0" y="301" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="190.97" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (21 samples, 1.44%)</title><rect x="1291.6" y="109" width="22.8" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1294.58" y="119.5" >r..</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="1569.4" y="413" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1572.38" y="423.5" ></text>
+</g>
+<g >
+<title>&lt;core::ptr::non_null::NonNull&lt;u8&gt; as core::cmp::PartialEq&gt;::eq [inlined] (non_null.rs) (1 samples, 0.07%)</title><rect x="380.0" y="237" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="383.04" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="97.9" y="349" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="100.90" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="1107.1" y="109" width="5.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1110.10" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="500.5" y="173" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="503.49" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="282.4" y="269" width="5.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="285.38" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (11 samples, 0.76%)</title><rect x="886.8" y="125" width="11.9" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="889.81" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="61.0" y="365" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="64.00" y="375.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (2 samples, 0.14%)</title><rect x="10.0" y="461" width="2.2" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="13.00" y="471.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (15 samples, 1.03%)</title><rect x="1065.9" y="125" width="16.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1068.87" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (11 samples, 0.76%)</title><rect x="960.6" y="173" width="11.9" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="963.60" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (25 samples, 1.72%)</title><rect x="1440.2" y="109" width="27.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1443.25" y="119.5" >r..</text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (2 samples, 0.14%)</title><rect x="163.0" y="285" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="166.01" y="295.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (19 samples, 1.30%)</title><rect x="18.7" y="397" width="20.6" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="21.68" y="407.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (12 samples, 0.82%)</title><rect x="1052.8" y="109" width="13.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1055.84" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1 samples, 0.07%)</title><rect x="112.0" y="397" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="115.01" y="407.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (3 samples, 0.21%)</title><rect x="284.5" y="237" width="3.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="287.55" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (802 samples, 55.08%)</title><rect x="685.0" y="205" width="870.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="687.97" y="215.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (12 samples, 0.82%)</title><rect x="1082.1" y="125" width="13.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1085.14" y="135.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (1 samples, 0.07%)</title><rect x="41.5" y="413" width="1.1" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="44.47" y="423.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (11 samples, 0.76%)</title><rect x="886.8" y="109" width="11.9" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="889.81" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (20 samples, 1.37%)</title><rect x="877.0" y="141" width="21.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="880.05" y="151.5" >r..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (25 samples, 1.72%)</title><rect x="1324.1" y="77" width="27.2" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1327.13" y="87.5" >c..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="535.2" y="173" width="4.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="538.22" y="183.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1 samples, 0.07%)</title><rect x="431.0" y="269" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="434.04" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;u64&gt;::wrapping_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="511.3" y="205" width="1.1" height="15.0" fill="rgb(243,175,42)" rx="2" ry="2" />
+<text  x="514.35" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="1515.1" y="109" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1518.12" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="205.3" y="285" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="208.33" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (18 samples, 1.24%)</title><rect x="1046.3" y="125" width="19.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1049.33" y="135.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (4 samples, 0.27%)</title><rect x="922.6" y="157" width="4.4" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="925.62" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (17 samples, 1.17%)</title><rect x="1506.4" y="125" width="18.5" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1509.44" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (44 samples, 3.02%)</title><rect x="1351.3" y="109" width="47.7" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1354.26" y="119.5" >rust..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="752.3" y="125" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="755.25" y="135.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="351.8" y="237" width="4.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="354.83" y="247.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="447.3" y="205" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="450.32" y="215.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (4 samples, 0.27%)</title><rect x="103.3" y="317" width="4.4" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="106.32" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (1 samples, 0.07%)</title><rect x="1508.6" y="77" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1511.61" y="87.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="141.3" y="333" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="144.30" y="343.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="214.0" y="285" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="217.01" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="165.2" y="269" width="3.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="168.18" y="279.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="121.8" y="285" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="124.77" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (1 samples, 0.07%)</title><rect x="1569.4" y="381" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1572.38" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="342.1" y="285" width="2.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="345.06" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,405 samples, 96.50%)</title><rect x="40.4" y="461" width="1524.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="43.38" y="471.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,256 samples, 86.26%)</title><rect x="199.9" y="365" width="1363.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="202.90" y="375.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (4 samples, 0.27%)</title><rect x="201.0" y="301" width="4.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="203.99" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (16 samples, 1.10%)</title><rect x="1223.2" y="61" width="17.4" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="1226.21" y="71.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::new [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="300.8" y="301" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="303.82" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="1548.8" y="141" width="3.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1551.76" y="151.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (129 samples, 8.86%)</title><rect x="986.6" y="173" width="140.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="989.65" y="183.5" >rust_app::digest_..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="241.1" y="269" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="244.14" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::cmp_u64_asc (main.rs) (1 samples, 0.07%)</title><rect x="38.2" y="381" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="41.21" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="220.5" y="301" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="223.52" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="409.3" y="205" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="412.34" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="577.5" y="205" width="4.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="580.54" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="92.5" y="349" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="95.47" y="359.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_value (main.rs) (1 samples, 0.07%)</title><rect x="383.3" y="269" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="386.30" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="66.4" y="365" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="69.43" y="375.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="274.8" y="221" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="277.78" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="224.9" y="333" width="1.0" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="227.86" y="343.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (20 samples, 1.37%)</title><rect x="808.7" y="109" width="21.7" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="811.68" y="119.5" >c..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="373.5" y="221" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="376.53" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (13 samples, 0.89%)</title><rect x="632.9" y="141" width="14.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="635.88" y="151.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (5 samples, 0.34%)</title><rect x="453.8" y="173" width="5.5" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="456.83" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::cmp::PartialOrd&gt;::lt [inlined] (cmp.rs) (2 samples, 0.14%)</title><rect x="228.1" y="253" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="231.12" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="564.5" y="173" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="567.52" y="183.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (4 samples, 0.27%)</title><rect x="546.1" y="141" width="4.3" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="549.07" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (1 samples, 0.07%)</title><rect x="318.2" y="221" width="1.1" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="321.19" y="231.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (1 samples, 0.07%)</title><rect x="1560.7" y="317" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1563.70" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="464.7" y="189" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="467.68" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="135.9" y="317" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="138.88" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="469.0" y="237" width="6.5" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="472.02" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="220.5" y="285" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="223.52" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="362.7" y="221" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="365.68" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="103.3" y="333" width="4.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="106.32" y="343.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (28 samples, 1.92%)</title><rect x="42.6" y="413" width="30.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="45.55" y="423.5" >ru..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="1516.2" y="109" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1519.21" y="119.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="752.3" y="141" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="755.25" y="151.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (4 samples, 0.27%)</title><rect x="186.9" y="317" width="4.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="189.88" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (1,403 samples, 96.36%)</title><rect x="42.6" y="429" width="1522.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="45.55" y="439.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="212.9" y="301" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="215.93" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (1 samples, 0.07%)</title><rect x="466.9" y="253" width="1.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="469.85" y="263.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="284.5" y="253" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="287.55" y="263.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="90.3" y="349" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="93.30" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="234.6" y="285" width="3.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="237.63" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (6 samples, 0.41%)</title><rect x="665.4" y="141" width="6.6" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="668.44" y="151.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::to_be_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="464.7" y="221" width="2.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="467.68" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="108.7" y="381" width="3.3" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="111.75" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (28 samples, 1.92%)</title><rect x="311.7" y="285" width="30.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="314.68" y="295.5" >&lt;r..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (5 samples, 0.34%)</title><rect x="180.4" y="301" width="5.4" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="183.37" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (3 samples, 0.21%)</title><rect x="217.3" y="285" width="3.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="220.27" y="295.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (2 samples, 0.14%)</title><rect x="1562.9" y="381" width="2.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1565.87" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (48 samples, 3.30%)</title><rect x="516.8" y="205" width="52.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="519.77" y="215.5" >&lt;rust..</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="271.5" y="317" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="274.52" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (25 samples, 1.72%)</title><rect x="1324.1" y="93" width="27.2" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1327.13" y="103.5" >&lt;..</text>
+</g>
+<g >
+<title>main (1,456 samples, 100.00%)</title><rect x="10.0" y="717" width="1580.0" height="15.0" fill="rgb(247,83,46)" rx="2" ry="2" />
+<text  x="13.00" y="727.5" >main</text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="112.0" y="381" width="1.1" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="115.01" y="391.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (12 samples, 0.82%)</title><rect x="1454.4" y="77" width="13.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1457.35" y="87.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (22 samples, 1.51%)</title><rect x="838.0" y="125" width="23.9" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="840.98" y="135.5" >&lt;..</text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (16 samples, 1.10%)</title><rect x="1422.9" y="109" width="17.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1425.88" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="40.4" y="397" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="43.38" y="407.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (20 samples, 1.37%)</title><rect x="808.7" y="125" width="21.7" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="811.68" y="135.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync as core::ops::function::FnOnce&lt;()&gt;&gt;::call_once [inlined] (function.rs) (1,456 samples, 100.00%)</title><rect x="10.0" y="573" width="1580.0" height="15.0" fill="rgb(243,191,42)" rx="2" ry="2" />
+<text  x="13.00" y="583.5" >&lt;&amp;dyn core::ops::function::Fn&lt;(), Output = i32&gt; + core::panic::unwind_safe::RefUnwindSafe + core::marker::Sync as core::ops::function::FnOnce&lt;()&gt;&gt;::call_once [inlined] (function.rs)</text>
+</g>
+<g >
+<title>rust_app::parse_object (main.rs) (530 samples, 36.40%)</title><rect x="976.9" y="189" width="575.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="979.88" y="199.5" >rust_app::parse_object (main.rs)</text>
+</g>
+<g >
+<title>GLIBC_2.18 (1 samples, 0.07%)</title><rect x="32.8" y="317" width="1.1" height="15.0" fill="rgb(232,168,29)" rx="2" ry="2" />
+<text  x="35.79" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;core::slice::iter::Iter&lt;u8&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (macros.rs) (1 samples, 0.07%)</title><rect x="681.7" y="173" width="1.1" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="684.72" y="183.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Parser&gt;::skip_ws [inlined] (main.rs) (2 samples, 0.14%)</title><rect x="512.4" y="221" width="2.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="515.43" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;usize as core::iter::range::Step&gt;::forward_unchecked [inlined] (range.rs) (2 samples, 0.14%)</title><rect x="80.5" y="317" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="83.54" y="327.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_array (main.rs) (15 samples, 1.03%)</title><rect x="959.5" y="189" width="16.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="962.52" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (31 samples, 2.13%)</title><rect x="74.0" y="365" width="33.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="77.02" y="375.5" >&lt;r..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="955.2" y="125" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="958.18" y="135.5" ></text>
+</g>
+<g >
+<title>rust_app::digest_string_node (main.rs) (42 samples, 2.88%)</title><rect x="385.5" y="269" width="45.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="388.47" y="279.5" >rust..</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (111 samples, 7.62%)</title><rect x="992.1" y="141" width="120.4" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="995.07" y="151.5" >&lt;rust_app::Sha2..</text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::update [inlined] (main.rs) (8 samples, 0.55%)</title><rect x="1118.0" y="157" width="8.6" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="1120.95" y="167.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="180.4" y="317" width="5.4" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="183.37" y="327.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (26 samples, 1.79%)</title><rect x="272.6" y="301" width="28.2" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="275.61" y="311.5" >&lt;..</text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="205.3" y="301" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="208.33" y="311.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::rotate_right [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="498.3" y="173" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="501.32" y="183.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="498.3" y="157" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="501.32" y="167.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::from_be [inlined] (uint_macros.rs) (4 samples, 0.27%)</title><rect x="1240.6" y="93" width="4.3" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="1243.58" y="103.5" ></text>
+</g>
+<g >
+<title>__memset_avx2_unaligned_erms (1 samples, 0.07%)</title><rect x="567.8" y="189" width="1.1" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="570.77" y="199.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_string (main.rs) (2 samples, 0.14%)</title><rect x="1552.0" y="189" width="2.2" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1555.02" y="199.5" ></text>
+</g>
+<g >
+<title>_start (1,456 samples, 100.00%)</title><rect x="10.0" y="765" width="1580.0" height="15.0" fill="rgb(239,139,37)" rx="2" ry="2" />
+<text  x="13.00" y="775.5" >_start</text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::traits::iterator::Iterator&gt;::next [inlined] (range.rs) (38 samples, 2.61%)</title><rect x="1199.3" y="109" width="41.3" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1202.34" y="119.5" >&lt;co..</text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="362.7" y="205" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="365.68" y="215.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="269.4" y="317" width="1.0" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="272.35" y="327.5" ></text>
+</g>
+<g >
+<title>__GI___libc_malloc (1 samples, 0.07%)</title><rect x="12.2" y="445" width="1.1" height="15.0" fill="rgb(238,119,36)" rx="2" ry="2" />
+<text  x="15.17" y="455.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="80.5" y="301" width="2.2" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="83.54" y="311.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_maj [inlined] (main.rs) (3 samples, 0.21%)</title><rect x="1581.3" y="413" width="3.3" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="1584.32" y="423.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_ep0 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="281.3" y="269" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="284.29" y="279.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig1 [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="508.1" y="189" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="511.09" y="199.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::finalize (main.rs) (31 samples, 2.13%)</title><rect x="117.4" y="365" width="33.7" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="120.43" y="375.5" >&lt;r..</text>
+</g>
+<g >
+<title>rust_app::sha256_ep1 [inlined] (main.rs) (6 samples, 0.41%)</title><rect x="452.7" y="205" width="6.6" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="455.75" y="215.5" ></text>
+</g>
+<g >
+<title>core::intrinsics::rotate_right::&lt;u32&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="1585.7" y="381" width="1.0" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="1588.66" y="391.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (1 samples, 0.07%)</title><rect x="427.8" y="205" width="1.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="430.79" y="215.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::wrapping_add [inlined] (uint_macros.rs) (30 samples, 2.06%)</title><rect x="754.4" y="141" width="32.6" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="757.42" y="151.5" >&lt;u..</text>
+</g>
+<g >
+<title>core::ptr::copy_nonoverlapping::&lt;u8&gt; [inlined] (mod.rs) (1 samples, 0.07%)</title><rect x="347.5" y="221" width="1.1" height="15.0" fill="rgb(243,133,42)" rx="2" ry="2" />
+<text  x="350.49" y="231.5" ></text>
+</g>
+<g >
+<title>&lt;usize&gt;::unchecked_add [inlined] (uint_macros.rs) (7 samples, 0.48%)</title><rect x="744.7" y="93" width="7.6" height="15.0" fill="rgb(243,172,42)" rx="2" ry="2" />
+<text  x="747.66" y="103.5" ></text>
+</g>
+<g >
+<title>rust_app::parse_number (main.rs) (1 samples, 0.07%)</title><rect x="511.3" y="237" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="514.35" y="247.5" ></text>
+</g>
+<g >
+<title>&lt;rust_app::Sha256&gt;::compress (main.rs) (186 samples, 12.77%)</title><rect x="717.5" y="157" width="201.9" height="15.0" fill="rgb(243,180,42)" rx="2" ry="2" />
+<text  x="720.53" y="167.5" >&lt;rust_app::Sha256&gt;::compre..</text>
+</g>
+<g >
+<title>rust_app::sha256_ch [inlined] (main.rs) (1 samples, 0.07%)</title><rect x="89.2" y="349" width="1.1" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="92.22" y="359.5" ></text>
+</g>
+<g >
+<title>&lt;core::ops::range::Range&lt;usize&gt; as core::iter::range::RangeIteratorImpl&gt;::spec_next [inlined] (range.rs) (17 samples, 1.17%)</title><rect x="999.7" y="109" width="18.4" height="15.0" fill="rgb(243,220,42)" rx="2" ry="2" />
+<text  x="1002.67" y="119.5" ></text>
+</g>
+<g >
+<title>rust_app::sha256_sig0 [inlined] (main.rs) (5 samples, 0.34%)</title><rect x="255.2" y="285" width="5.5" height="15.0" fill="rgb(243,140,42)" rx="2" ry="2" />
+<text  x="258.25" y="295.5" ></text>
+</g>
+<g >
+<title>&lt;u32&gt;::swap_bytes [inlined] (uint_macros.rs) (2 samples, 0.14%)</title><rect x="752.3" y="109" width="2.1" height="15.0" fill="rgb(243,185,42)" rx="2" ry="2" />
+<text  x="755.25" y="119.5" ></text>
+</g>
+</g>
+</svg>
