@@ -55,9 +55,15 @@ pub struct CompiledUnwindTable {
     pub stats: CompileStats,
 }
 
-/// Detect the canonical x86_64 GNU ld / lld `.plt` DWARF CFA expression:
-/// `CFA = RSP + 8 + ((RIP & 15) >= 11 ? 8 : 0)` (or `> 10`).
-fn is_x86_64_plt_cfa_expr(expr: gimli::Expression<EndianSlice<'_, LittleEndian>>) -> bool {
+/// Detect canonical x86_64 GNU ld / lld `.plt` DWARF CFA expressions and return the
+/// 16-byte stub offset threshold where the extra 8-byte relocation index sits on the stack:
+/// - Classic x86_64 `.plt` (`jmp *got(%rip)` [6B] + `push $idx` [5B]): `threshold = 11`
+///   `CFA = RSP + 8 + ((RIP & 15) >= 11 ? 8 : 0)` (or `> 10`).
+/// - Intel CET/IBT `.plt` (`endbr64` [4B] + `push $idx` [5B], default on Ubuntu 24.04): `threshold = 9`
+///   `CFA = RSP + 8 + ((RIP & 15) >= 9 ? 8 : 0)` (or `> 8`).
+pub(crate) fn parse_x86_64_plt_cfa_expr(
+    expr: gimli::Expression<EndianSlice<'_, LittleEndian>>,
+) -> Option<i32> {
     let mut ops = expr.operations(gimli::Encoding {
         address_size: 8,
         format: gimli::Format::Dwarf32,
@@ -67,28 +73,19 @@ fn is_x86_64_plt_cfa_expr(expr: gimli::Expression<EndianSlice<'_, LittleEndian>>
     while let Ok(Some(op)) = ops.next() {
         parsed.push(op);
         if parsed.len() > 16 {
-            return false;
+            return None;
         }
     }
 
     // Standard GCC/ld/lld x86_64 PLT expression sequence:
     // [RegisterOffset(RSP, 8), RegisterOffset(RIP, 0), UnsignedConstant(15), And,
-    //  UnsignedConstant(11/10), Ge/Gt, UnsignedConstant(3), Shl, Plus]
+    //  UnsignedConstant(k), Ge/Gt, UnsignedConstant(3), Shl, Plus]
     if parsed.len() != 9 {
-        return false;
+        return None;
     }
-    matches!(
-        (
-            &parsed[0],
-            &parsed[1],
-            &parsed[2],
-            &parsed[3],
-            &parsed[4],
-            &parsed[5],
-            &parsed[6],
-            &parsed[7],
-            &parsed[8],
-        ),
+
+    let prefix_ok = matches!(
+        (&parsed[0], &parsed[1], &parsed[2], &parsed[3]),
         (
             Operation::RegisterOffset {
                 register: Register(DWARF_REG_RSP),
@@ -102,31 +99,29 @@ fn is_x86_64_plt_cfa_expr(expr: gimli::Expression<EndianSlice<'_, LittleEndian>>
             },
             Operation::UnsignedConstant { value: 15 },
             Operation::And,
-            Operation::UnsignedConstant { value: 11 },
-            Operation::Ge,
-            Operation::UnsignedConstant { value: 3 },
-            Operation::Shl,
-            Operation::Plus,
-        ) | (
-            Operation::RegisterOffset {
-                register: Register(DWARF_REG_RSP),
-                offset: 8,
-                ..
-            },
-            Operation::RegisterOffset {
-                register: Register(DWARF_REG_RA),
-                offset: 0,
-                ..
-            },
-            Operation::UnsignedConstant { value: 15 },
-            Operation::And,
-            Operation::UnsignedConstant { value: 10 },
-            Operation::Gt,
+        )
+    );
+    let suffix_ok = matches!(
+        (&parsed[6], &parsed[7], &parsed[8]),
+        (
             Operation::UnsignedConstant { value: 3 },
             Operation::Shl,
             Operation::Plus,
         )
-    )
+    );
+    if !prefix_ok || !suffix_ok {
+        return None;
+    }
+
+    match (&parsed[4], &parsed[5]) {
+        (Operation::UnsignedConstant { value: k }, Operation::Ge) if (1..=15).contains(k) => {
+            Some(*k as i32)
+        }
+        (Operation::UnsignedConstant { value: k }, Operation::Gt) if *k <= 14 => {
+            Some((*k + 1) as i32)
+        }
+        _ => None,
+    }
 }
 
 #[derive(Debug)]
@@ -245,10 +240,10 @@ pub fn compile_eh_frame(elf_bytes: &[u8]) -> Result<CompiledUnwindTable, UnwindT
                 }
                 CfaRule::Expression(expr) => {
                     if let Ok(resolved) = expr.get(&eh_frame)
-                        && is_x86_64_plt_cfa_expr(resolved)
+                        && let Some(threshold) = parse_x86_64_plt_cfa_expr(resolved)
                     {
                         stats.plt_expr_rows += 1;
-                        (CfaRuleType::Plt, 0)
+                        (CfaRuleType::Plt, threshold)
                     } else {
                         stats.unsupported_cfa_expr_rows += 1;
                         push_coalesced(&mut fde_rows, UnwindRow::unsupported(pc));
