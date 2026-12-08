@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Use vendored libbpf 1.5.1 on distros with older system libbpf (e.g. Ubuntu 24.04 libbpf 1.3).
+# Disabled by default so paths containing spaces work against system libbpf >= 1.5.
+vendored-libbpf = ["libbpf-rs/default"]
+
 [dependencies]
 unwind-common = { path = "../unwind-common" }
 unwind-table = { path = "../unwind-table" }
