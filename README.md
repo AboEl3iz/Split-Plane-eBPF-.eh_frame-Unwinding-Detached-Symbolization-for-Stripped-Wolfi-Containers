@@ -10,34 +10,37 @@ A production-inspired **split-plane eBPF continuous profiler** (modeled after Pa
 
 ```mermaid
 flowchart TB
-    subgraph Container["Wolfi Distroless Container (No Shell, No .symtab, No .debug_*)"]
+    subgraph Container["Wolfi Distroless Container (No Shell, No .symtab, No .debug)"]
         APP["Stripped Binary (C / Rust / Go / CGO)<br/>Retains .eh_frame or FP/.gopclntab + Build-ID"]
-        LIBC["Wolfi libc.so.6 (glibc 2.44)<br/>No GNU Build-ID -> SHA-256 FileID fallback"]
+        LIBC["Wolfi libc.so.6 (glibc 2.44)<br/>No GNU Build-ID, uses SHA-256 FileID fallback"]
     end
 
     subgraph ControlPlane["Userspace Control Plane (Host NS - Rust + libbpf-rs)"]
-        TRACK["ProcTracker<br/>cgroup v2 filter + /proc/<pid>/map_files + [vdso] + Lazy VMA Rescan"]
-        COMP["unwind-table (object + gimli)<br/>DWARF CFI -> coalesced 16B rows + END sentinels -> 64 KiB shards"]
+        TRACK["ProcTracker<br/>cgroup v2 filter, /proc/PID/map_files, vdso, Lazy VMA Rescan"]
+        COMP["unwind-table (object + gimli)<br/>DWARF CFI to coalesced 16B rows + END sentinels + 64 KiB shards"]
     end
 
     subgraph Kernel["Linux 6.18 Kernel Space (eBPF CO-RE C)"]
-        PERF["SEC('perf_event') @ 97 Hz<br/>PERF_COUNT_SW_CPU_CLOCK (zero HW PMU conflict)"]
-        MAPS[("BPF Maps<br/>proc_vmas | binary_shard_dirs | unwind_shards (64 KiB)")]
-        WALK["bpf_for() Open-Coded Iterator + Global BPF Subprogs<br/>64-frame walk | EH_FRAME + FP hybrid | stack-switch safe"]
-        RB[("BPF_MAP_TYPE_RINGBUF<br/>(binary_id, elf_vaddr)[] + stop_reason")]
+        PERF["SEC(perf_event) @ 97 Hz<br/>PERF_COUNT_SW_CPU_CLOCK (zero HW PMU conflict)"]
+        MAPS[("BPF Maps<br/>proc_vmas, binary_shard_dirs, unwind_shards (64 KiB)")]
+        WALK["bpf_for Open-Coded Iterator + Global BPF Subprogs<br/>64-frame walk, EH_FRAME + FP hybrid, stack-switch safe"]
+        RB[("BPF_MAP_TYPE_RINGBUF<br/>(binary_id, elf_vaddr) frames + stop_reason")]
     end
 
     subgraph Offline["Offline Symbolizer & Brendan Gregg FlameGraph"]
-        SRV["debuginfod-srv<br/>GET /buildid/<hex>/debuginfo"]
+        SRV["debuginfod-srv<br/>GET /buildid/HEX/debuginfo"]
         SYM["symbolizer<br/>blazesym (DWARF + inlines) + Go 1.27 .gopclntab/.go.module"]
         FG["tools/FlameGraph/flamegraph.pl<br/>Interactive SVG FlameGraphs"]
     end
 
-    APP -. "/proc/<pid>/map_files" .-> TRACK
-    LIBC -. "/proc/<pid>/map_files" .-> TRACK
-    TRACK --> COMP -- "bpf() map updates" --> MAPS
-    PERF --> WALK <--> MAPS
-    WALK --> RB --> SYM
+    APP -.->|/proc/PID/map_files| TRACK
+    LIBC -.->|/proc/PID/map_files| TRACK
+    TRACK --> COMP
+    COMP -->|bpf map updates| MAPS
+    PERF --> WALK
+    WALK <--> MAPS
+    WALK --> RB
+    RB --> SYM
     SYM <--> SRV
     SYM --> FG
 ```
