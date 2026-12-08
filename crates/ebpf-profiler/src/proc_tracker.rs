@@ -156,8 +156,7 @@ impl ProcTracker {
             fs::create_dir_all(dir)
                 .with_context(|| format!("failed creating binary cache dir {}", dir.display()))?;
         }
-        let mut records = Vec::new();
-        records.push(BinaryRecord {
+        let records = vec![BinaryRecord {
             binary_id: VDSO_BINARY_ID,
             id_kind: "vdso".to_string(),
             id_value: "[vdso]".to_string(),
@@ -171,7 +170,7 @@ impl ProcTracker {
             coalesced_rows: 0,
             shard_count: 0,
             supported_pct: 100.0,
-        });
+        }];
         Ok(Self {
             next_binary_id: 1,
             inode_cache: HashMap::new(),
@@ -324,8 +323,10 @@ impl ProcTracker {
         entries.sort_by_key(|v| v.vm_start);
         entries.truncate(MAX_VMAS_PER_PROC);
 
-        let mut tbl = ProcVmaTable::default();
-        tbl.count = entries.len() as u32;
+        let mut tbl = ProcVmaTable {
+            count: entries.len() as u32,
+            ..Default::default()
+        };
         for (i, v) in entries.iter().enumerate() {
             tbl.vmas[i] = *v;
         }
