@@ -1,0 +1,635 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" width="1600" height="286" onload="init(evt)" viewBox="0 0 1600 286" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<!-- Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples. -->
+<!-- NOTES:  -->
+<defs>
+	<linearGradient id="background" y1="0" y2="1" x1="0" x2="0" >
+		<stop stop-color="#eeeeee" offset="5%" />
+		<stop stop-color="#eeeeb0" offset="95%" />
+	</linearGradient>
+</defs>
+<style type="text/css">
+	text { font-family:Verdana; font-size:12px; fill:rgb(0,0,0); }
+	#search, #ignorecase { opacity:0.1; cursor:pointer; }
+	#search:hover, #search.show, #ignorecase:hover, #ignorecase.show { opacity:1; }
+	#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+	#title { text-anchor:middle; font-size:17px}
+	#unzoom { cursor:pointer; }
+	#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+	.hide { display:none; }
+	.parent { opacity:0.5; }
+</style>
+<script type="text/ecmascript">
+<![CDATA[
+	"use strict";
+	var details, searchbtn, unzoombtn, matchedtxt, svg, searching, currentSearchTerm, ignorecase, ignorecaseBtn;
+	function init(evt) {
+		details = document.getElementById("details").firstChild;
+		searchbtn = document.getElementById("search");
+		ignorecaseBtn = document.getElementById("ignorecase");
+		unzoombtn = document.getElementById("unzoom");
+		matchedtxt = document.getElementById("matched");
+		svg = document.getElementsByTagName("svg")[0];
+		searching = 0;
+		currentSearchTerm = null;
+
+		// use GET parameters to restore a flamegraphs state.
+		var params = get_params();
+		if (params.x && params.y)
+			zoom(find_group(document.querySelector('[x="' + params.x + '"][y="' + params.y + '"]')));
+                if (params.s) search(params.s);
+	}
+
+	// event listeners
+	window.addEventListener("click", function(e) {
+		var target = find_group(e.target);
+		if (target) {
+			if (target.nodeName == "a") {
+				if (e.ctrlKey === false) return;
+				e.preventDefault();
+			}
+			if (target.classList.contains("parent")) unzoom(true);
+			zoom(target);
+			if (!document.querySelector('.parent')) {
+				// we have basically done a clearzoom so clear the url
+				var params = get_params();
+				if (params.x) delete params.x;
+				if (params.y) delete params.y;
+				history.replaceState(null, null, parse_params(params));
+				unzoombtn.classList.add("hide");
+				return;
+			}
+
+			// set parameters for zoom state
+			var el = target.querySelector("rect");
+			if (el && el.attributes && el.attributes.y && el.attributes._orig_x) {
+				var params = get_params()
+				params.x = el.attributes._orig_x.value;
+				params.y = el.attributes.y.value;
+				history.replaceState(null, null, parse_params(params));
+			}
+		}
+		else if (e.target.id == "unzoom") clearzoom();
+		else if (e.target.id == "search") search_prompt();
+		else if (e.target.id == "ignorecase") toggle_ignorecase();
+	}, false)
+
+	// mouse-over for info
+	// show
+	window.addEventListener("mouseover", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = "Function: " + g_to_text(target);
+	}, false)
+
+	// clear
+	window.addEventListener("mouseout", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = ' ';
+	}, false)
+
+	// ctrl-F for search
+	// ctrl-I to toggle case-sensitive search
+	window.addEventListener("keydown",function (e) {
+		if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+			e.preventDefault();
+			search_prompt();
+		}
+		else if (e.ctrlKey && e.keyCode === 73) {
+			e.preventDefault();
+			toggle_ignorecase();
+		}
+	}, false)
+
+	// functions
+	function get_params() {
+		var params = {};
+		var paramsarr = window.location.search.substr(1).split('&');
+		for (var i = 0; i < paramsarr.length; ++i) {
+			var tmp = paramsarr[i].split("=");
+			if (!tmp[0] || !tmp[1]) continue;
+			params[tmp[0]]  = decodeURIComponent(tmp[1]);
+		}
+		return params;
+	}
+	function parse_params(params) {
+		var uri = "?";
+		for (var key in params) {
+			uri += key + '=' + encodeURIComponent(params[key]) + '&';
+		}
+		if (uri.slice(-1) == "&")
+			uri = uri.substring(0, uri.length - 1);
+		if (uri == '?')
+			uri = window.location.href.split('?')[0];
+		return uri;
+	}
+	function find_child(node, selector) {
+		var children = node.querySelectorAll(selector);
+		if (children.length) return children[0];
+	}
+	function find_group(node) {
+		var parent = node.parentElement;
+		if (!parent) return;
+		if (parent.id == "frames") return node;
+		return find_group(parent);
+	}
+	function orig_save(e, attr, val) {
+		if (e.attributes["_orig_" + attr] != undefined) return;
+		if (e.attributes[attr] == undefined) return;
+		if (val == undefined) val = e.attributes[attr].value;
+		e.setAttribute("_orig_" + attr, val);
+	}
+	function orig_load(e, attr) {
+		if (e.attributes["_orig_"+attr] == undefined) return;
+		e.attributes[attr].value = e.attributes["_orig_" + attr].value;
+		e.removeAttribute("_orig_"+attr);
+	}
+	function g_to_text(e) {
+		var text = find_child(e, "title").firstChild.nodeValue;
+		return (text)
+	}
+	function g_to_func(e) {
+		var func = g_to_text(e);
+		// if there's any manipulation we want to do to the function
+		// name before it's searched, do it here before returning.
+		return (func);
+	}
+	function update_text(e) {
+		var r = find_child(e, "rect");
+		var t = find_child(e, "text");
+		var w = parseFloat(r.attributes.width.value) -3;
+		var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+		t.attributes.x.value = parseFloat(r.attributes.x.value) + 3;
+
+		// Smaller than this size won't fit anything
+		if (w < 2 * 12 * 0.59) {
+			t.textContent = "";
+			return;
+		}
+
+		t.textContent = txt;
+		var sl = t.getSubStringLength(0, txt.length);
+		// check if only whitespace or if we can fit the entire string into width w
+		if (/^ *$/.test(txt) || sl < w)
+			return;
+
+		// this isn't perfect, but gives a good starting point
+		// and avoids calling getSubStringLength too often
+		var start = Math.floor((w/sl) * txt.length);
+		for (var x = start; x > 0; x = x-2) {
+			if (t.getSubStringLength(0, x + 2) <= w) {
+				t.textContent = txt.substring(0, x) + "..";
+				return;
+			}
+		}
+		t.textContent = "";
+	}
+
+	// zoom
+	function zoom_reset(e) {
+		if (e.attributes != undefined) {
+			orig_load(e, "x");
+			orig_load(e, "width");
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_reset(c[i]);
+		}
+	}
+	function zoom_child(e, x, ratio) {
+		if (e.attributes != undefined) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = (parseFloat(e.attributes.x.value) - x - 10) * ratio + 10;
+				if (e.tagName == "text")
+					e.attributes.x.value = find_child(e.parentNode, "rect[x]").attributes.x.value + 3;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseFloat(e.attributes.width.value) * ratio;
+			}
+		}
+
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_child(c[i], x - 10, ratio);
+		}
+	}
+	function zoom_parent(e) {
+		if (e.attributes) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = 10;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseInt(svg.width.baseVal.value) - (10 * 2);
+			}
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_parent(c[i]);
+		}
+	}
+	function zoom(node) {
+		var attr = find_child(node, "rect").attributes;
+		var width = parseFloat(attr.width.value);
+		var xmin = parseFloat(attr.x.value);
+		var xmax = parseFloat(xmin + width);
+		var ymin = parseFloat(attr.y.value);
+		var ratio = (svg.width.baseVal.value - 2 * 10) / width;
+
+		// XXX: Workaround for JavaScript float issues (fix me)
+		var fudge = 0.0001;
+
+		unzoombtn.classList.remove("hide");
+
+		var el = document.getElementById("frames").children;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var a = find_child(e, "rect").attributes;
+			var ex = parseFloat(a.x.value);
+			var ew = parseFloat(a.width.value);
+			var upstack;
+			// Is it an ancestor
+			if (0 == 0) {
+				upstack = parseFloat(a.y.value) > ymin;
+			} else {
+				upstack = parseFloat(a.y.value) < ymin;
+			}
+			if (upstack) {
+				// Direct ancestor
+				if (ex <= xmin && (ex+ew+fudge) >= xmax) {
+					e.classList.add("parent");
+					zoom_parent(e);
+					update_text(e);
+				}
+				// not in current path
+				else
+					e.classList.add("hide");
+			}
+			// Children maybe
+			else {
+				// no common path
+				if (ex < xmin || ex + fudge >= xmax) {
+					e.classList.add("hide");
+				}
+				else {
+					zoom_child(e, xmin, ratio);
+					update_text(e);
+				}
+			}
+		}
+		search();
+	}
+	function unzoom(dont_update_text) {
+		unzoombtn.classList.add("hide");
+		var el = document.getElementById("frames").children;
+		for(var i = 0; i < el.length; i++) {
+			el[i].classList.remove("parent");
+			el[i].classList.remove("hide");
+			zoom_reset(el[i]);
+			if(!dont_update_text) update_text(el[i]);
+		}
+		search();
+	}
+	function clearzoom() {
+		unzoom();
+
+		// remove zoom state
+		var params = get_params();
+		if (params.x) delete params.x;
+		if (params.y) delete params.y;
+		history.replaceState(null, null, parse_params(params));
+	}
+
+	// search
+	function toggle_ignorecase() {
+		ignorecase = !ignorecase;
+		if (ignorecase) {
+			ignorecaseBtn.classList.add("show");
+		} else {
+			ignorecaseBtn.classList.remove("show");
+		}
+		reset_search();
+		search();
+	}
+	function reset_search() {
+		var el = document.querySelectorAll("#frames rect");
+		for (var i = 0; i < el.length; i++) {
+			orig_load(el[i], "fill")
+		}
+		var params = get_params();
+		delete params.s;
+		history.replaceState(null, null, parse_params(params));
+	}
+	function search_prompt() {
+		if (!searching) {
+			var term = prompt("Enter a search term (regexp " +
+			    "allowed, eg: ^ext4_)"
+			    + (ignorecase ? ", ignoring case" : "")
+			    + "\nPress Ctrl-i to toggle case sensitivity", "");
+			if (term != null) search(term);
+		} else {
+			reset_search();
+			searching = 0;
+			currentSearchTerm = null;
+			searchbtn.classList.remove("show");
+			searchbtn.firstChild.nodeValue = "Search"
+			matchedtxt.classList.add("hide");
+			matchedtxt.firstChild.nodeValue = ""
+		}
+	}
+	function search(term) {
+		if (term) currentSearchTerm = term;
+		if (currentSearchTerm === null) return;
+
+		var re = new RegExp(currentSearchTerm, ignorecase ? 'i' : '');
+		var el = document.getElementById("frames").children;
+		var matches = new Object();
+		var maxwidth = 0;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var func = g_to_func(e);
+			var rect = find_child(e, "rect");
+			if (func == null || rect == null)
+				continue;
+
+			// Save max width. Only works as we have a root frame
+			var w = parseFloat(rect.attributes.width.value);
+			if (w > maxwidth)
+				maxwidth = w;
+
+			if (func.match(re)) {
+				// highlight
+				var x = parseFloat(rect.attributes.x.value);
+				orig_save(rect, "fill");
+				rect.attributes.fill.value = "rgb(230,0,230)";
+
+				// remember matches
+				if (matches[x] == undefined) {
+					matches[x] = w;
+				} else {
+					if (w > matches[x]) {
+						// overwrite with parent
+						matches[x] = w;
+					}
+				}
+				searching = 1;
+			}
+		}
+		if (!searching)
+			return;
+		var params = get_params();
+		params.s = currentSearchTerm;
+		history.replaceState(null, null, parse_params(params));
+
+		searchbtn.classList.add("show");
+		searchbtn.firstChild.nodeValue = "Reset Search";
+
+		// calculate percent matched, excluding vertical overlap
+		var count = 0;
+		var lastx = -1;
+		var lastw = 0;
+		var keys = Array();
+		for (k in matches) {
+			if (matches.hasOwnProperty(k))
+				keys.push(k);
+		}
+		// sort the matched frames by their x location
+		// ascending, then width descending
+		keys.sort(function(a, b){
+			return a - b;
+		});
+		// Step through frames saving only the biggest bottom-up frames
+		// thanks to the sort order. This relies on the tree property
+		// where children are always smaller than their parents.
+		var fudge = 0.0001;	// JavaScript floating point
+		for (var k in keys) {
+			var x = parseFloat(keys[k]);
+			var w = matches[keys[k]];
+			if (x >= lastx + lastw - fudge) {
+				count += w;
+				lastx = x;
+				lastw = w;
+			}
+		}
+		// display matched percent
+		matchedtxt.classList.remove("hide");
+		var pct = 100 * count / maxwidth;
+		if (pct != 100) pct = pct.toFixed(1)
+		matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+	}
+]]>
+</script>
+<rect x="0.0" y="0" width="1600.0" height="286.0" fill="url(#background)"  />
+<text id="title" x="800.00" y="24" >c-o2-stripped [FP] - Wolfi Distroless (97 Hz)</text>
+<text id="subtitle" x="800.00" y="48" >samples=1455 | root_reached=0.0% | avg_depth=1.1 (expanded 1.8) | inlines=1009 | sym=100.0%</text>
+<text id="details" x="10.00" y="269" > </text>
+<text id="unzoom" x="10.00" y="24" class="hide">Reset Zoom</text>
+<text id="search" x="1490.00" y="24" >Search</text>
+<text id="ignorecase" x="1574.00" y="24" >ic</text>
+<text id="matched" x="1490.00" y="269" > </text>
+<g id="frames">
+<g >
+<title>__memmove_avx_unaligned_erms (1 samples, 0.07%)</title><rect x="1586.7" y="61" width="1.1" height="15.0" fill="rgb(231,151,28)" rx="2" ry="2" />
+<text  x="1589.74" y="71.5" ></text>
+</g>
+<g >
+<title>cmp_u64_asc (main.c) (1 samples, 0.07%)</title><rect x="1578.1" y="109" width="1.0" height="15.0" fill="rgb(246,94,45)" rx="2" ry="2" />
+<text  x="1581.05" y="119.5" ></text>
+</g>
+<g >
+<title>qsort (1 samples, 0.07%)</title><rect x="347.7" y="221" width="1.1" height="15.0" fill="rgb(238,171,36)" rx="2" ry="2" />
+<text  x="350.72" y="231.5" ></text>
+</g>
+<g >
+<title>stage_parse_and_eval (main.c) (26 samples, 1.79%)</title><rect x="1561.8" y="221" width="28.2" height="15.0" fill="rgb(246,156,45)" rx="2" ry="2" />
+<text  x="1564.77" y="231.5" >s..</text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (22 samples, 1.51%)</title><rect x="1566.1" y="173" width="23.9" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1569.11" y="183.5" >m..</text>
+</g>
+<g >
+<title>sha256_compress (main.c) (1,051 samples, 72.23%)</title><rect x="349.9" y="221" width="1141.3" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="352.89" y="231.5" >sha256_compress (main.c)</text>
+</g>
+<g >
+<title>push_digest [inlined] (main.c) (1 samples, 0.07%)</title><rect x="172.9" y="205" width="1.1" height="15.0" fill="rgb(246,156,45)" rx="2" ry="2" />
+<text  x="175.89" y="215.5" ></text>
+</g>
+<g >
+<title>mix64 [inlined] (main.c) (3 samples, 0.21%)</title><rect x="221.8" y="205" width="3.2" height="15.0" fill="rgb(246,127,45)" rx="2" ry="2" />
+<text  x="224.75" y="215.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (9 samples, 0.62%)</title><rect x="1580.2" y="93" width="9.8" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1583.23" y="103.5" ></text>
+</g>
+<g >
+<title>sha256_ch [inlined] (main.c) (89 samples, 6.12%)</title><rect x="861.4" y="205" width="96.6" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="864.35" y="215.5" >sha256_ch [..</text>
+</g>
+<g >
+<title>sha256_final (main.c) (60 samples, 4.12%)</title><rect x="1491.2" y="221" width="65.1" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1494.18" y="231.5" >sha256_..</text>
+</g>
+<g >
+<title>digest_string_node (main.c) (139 samples, 9.55%)</title><rect x="11.1" y="221" width="150.9" height="15.0" fill="rgb(246,177,45)" rx="2" ry="2" />
+<text  x="14.09" y="231.5" >digest_string_node ..</text>
+</g>
+<g >
+<title>parse_number (main.c) (12 samples, 0.82%)</title><rect x="212.0" y="221" width="13.0" height="15.0" fill="rgb(246,149,45)" rx="2" ry="2" />
+<text  x="214.98" y="231.5" ></text>
+</g>
+<g >
+<title>skip_ws [inlined] (main.c) (60 samples, 4.12%)</title><rect x="247.8" y="205" width="65.2" height="15.0" fill="rgb(246,120,45)" rx="2" ry="2" />
+<text  x="250.81" y="215.5" >skip_ws..</text>
+</g>
+<g >
+<title>parse_object (main.c) (81 samples, 5.57%)</title><rect x="225.0" y="221" width="88.0" height="15.0" fill="rgb(246,149,45)" rx="2" ry="2" />
+<text  x="228.01" y="231.5" >parse_obje..</text>
+</g>
+<g >
+<title>run_benchmark_loop (main.c) (1 samples, 0.07%)</title><rect x="348.8" y="221" width="1.1" height="15.0" fill="rgb(246,156,45)" rx="2" ry="2" />
+<text  x="351.80" y="231.5" ></text>
+</g>
+<g >
+<title>cmp_u64_asc (main.c) (2 samples, 0.14%)</title><rect x="1569.4" y="157" width="2.1" height="15.0" fill="rgb(246,94,45)" rx="2" ry="2" />
+<text  x="1572.37" y="167.5" ></text>
+</g>
+<g >
+<title>all (1,455 samples, 100%)</title><rect x="10.0" y="237" width="1580.0" height="15.0" fill="rgb(255,230,55)" rx="2" ry="2" />
+<text  x="13.00" y="247.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (1 samples, 0.07%)</title><rect x="1562.9" y="189" width="1.0" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1565.85" y="199.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (15 samples, 1.03%)</title><rect x="1573.7" y="141" width="16.3" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1576.71" y="151.5" ></text>
+</g>
+<g >
+<title>stage_finalize_iter (main.c) (5 samples, 0.34%)</title><rect x="1556.3" y="221" width="5.5" height="15.0" fill="rgb(246,156,45)" rx="2" ry="2" />
+<text  x="1559.34" y="231.5" ></text>
+</g>
+<g >
+<title>sha256_update [inlined] (main.c) (4 samples, 0.27%)</title><rect x="1557.4" y="205" width="4.4" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1560.42" y="215.5" ></text>
+</g>
+<g >
+<title>sha256_maj [inlined] (main.c) (81 samples, 5.57%)</title><rect x="1226.2" y="205" width="88.0" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1229.22" y="215.5" >sha256_maj..</text>
+</g>
+<g >
+<title>rotr32 [inlined] (main.c) (120 samples, 8.25%)</title><rect x="1095.9" y="189" width="130.3" height="15.0" fill="rgb(246,167,45)" rx="2" ry="2" />
+<text  x="1098.91" y="199.5" >rotr32 [inlined]..</text>
+</g>
+<g >
+<title>parse_array (main.c) (46 samples, 3.16%)</title><rect x="162.0" y="221" width="50.0" height="15.0" fill="rgb(246,149,45)" rx="2" ry="2" />
+<text  x="165.03" y="231.5" >parse..</text>
+</g>
+<g >
+<title>parse_string (main.c) (23 samples, 1.58%)</title><rect x="313.0" y="221" width="24.9" height="15.0" fill="rgb(246,149,45)" rx="2" ry="2" />
+<text  x="315.97" y="231.5" >p..</text>
+</g>
+<g >
+<title>qsort_r_mergesort (24 samples, 1.65%)</title><rect x="1563.9" y="189" width="26.1" height="15.0" fill="rgb(238,171,36)" rx="2" ry="2" />
+<text  x="1566.94" y="199.5" >q..</text>
+</g>
+<g >
+<title>skip_ws [inlined] (main.c) (3 samples, 0.21%)</title><rect x="344.5" y="205" width="3.2" height="15.0" fill="rgb(246,120,45)" rx="2" ry="2" />
+<text  x="347.46" y="215.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (13 samples, 0.89%)</title><rect x="1575.9" y="125" width="14.1" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1578.88" y="135.5" ></text>
+</g>
+<g >
+<title>cmp_u64_asc (main.c) (1 samples, 0.07%)</title><rect x="1574.8" y="125" width="1.1" height="15.0" fill="rgb(246,94,45)" rx="2" ry="2" />
+<text  x="1577.80" y="135.5" ></text>
+</g>
+<g >
+<title>parse_value (main.c) (9 samples, 0.62%)</title><rect x="337.9" y="221" width="9.8" height="15.0" fill="rgb(246,149,45)" rx="2" ry="2" />
+<text  x="340.95" y="231.5" ></text>
+</g>
+<g >
+<title>__qsort_r (25 samples, 1.72%)</title><rect x="1562.9" y="205" width="27.1" height="15.0" fill="rgb(234,138,32)" rx="2" ry="2" />
+<text  x="1565.85" y="215.5" >_..</text>
+</g>
+<g >
+<title>sha256_update [inlined] (main.c) (120 samples, 8.25%)</title><rect x="31.7" y="205" width="130.3" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="34.72" y="215.5" >sha256_update [i..</text>
+</g>
+<g >
+<title>cmp_u64_asc (main.c) (2 samples, 0.14%)</title><rect x="1571.5" y="141" width="2.2" height="15.0" fill="rgb(246,94,45)" rx="2" ry="2" />
+<text  x="1574.54" y="151.5" ></text>
+</g>
+<g >
+<title>rotr32 [inlined] (main.c) (63 samples, 4.33%)</title><rect x="996.0" y="189" width="68.4" height="15.0" fill="rgb(246,167,45)" rx="2" ry="2" />
+<text  x="999.01" y="199.5" >rotr32 ..</text>
+</g>
+<g >
+<title>sha256_sig1 [inlined] (main.c) (74 samples, 5.09%)</title><rect x="1410.8" y="205" width="80.4" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1413.82" y="215.5" >sha256_si..</text>
+</g>
+<g >
+<title>skip_ws [inlined] (main.c) (35 samples, 2.41%)</title><rect x="174.0" y="205" width="38.0" height="15.0" fill="rgb(246,120,45)" rx="2" ry="2" />
+<text  x="176.97" y="215.5" >ski..</text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (10 samples, 0.69%)</title><rect x="1579.1" y="109" width="10.9" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1582.14" y="119.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (2 samples, 0.14%)</title><rect x="1587.8" y="61" width="2.2" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1590.83" y="71.5" ></text>
+</g>
+<g >
+<title>__GI___libc_malloc (1 samples, 0.07%)</title><rect x="1561.8" y="205" width="1.1" height="15.0" fill="rgb(238,119,36)" rx="2" ry="2" />
+<text  x="1564.77" y="215.5" ></text>
+</g>
+<g >
+<title>sha256_ep0 [inlined] (main.c) (98 samples, 6.74%)</title><rect x="958.0" y="205" width="106.4" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="961.00" y="215.5" >sha256_ep0 [i..</text>
+</g>
+<g >
+<title>sha256_init [inlined] (main.c) (3 samples, 0.21%)</title><rect x="28.5" y="205" width="3.2" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="31.46" y="215.5" ></text>
+</g>
+<g >
+<title>cmp_u64_asc (main.c) (2 samples, 0.14%)</title><rect x="1563.9" y="173" width="2.2" height="15.0" fill="rgb(246,94,45)" rx="2" ry="2" />
+<text  x="1566.94" y="183.5" ></text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (7 samples, 0.48%)</title><rect x="1582.4" y="77" width="7.6" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1585.40" y="87.5" ></text>
+</g>
+<g >
+<title>sha256_ep1 [inlined] (main.c) (149 samples, 10.24%)</title><rect x="1064.4" y="205" width="161.8" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1067.42" y="215.5" >sha256_ep1 [inlined]..</text>
+</g>
+<g >
+<title>mix64 [inlined] (main.c) (5 samples, 0.34%)</title><rect x="167.5" y="205" width="5.4" height="15.0" fill="rgb(246,127,45)" rx="2" ry="2" />
+<text  x="170.46" y="215.5" ></text>
+</g>
+<g >
+<title>mix64 [inlined] (main.c) (12 samples, 0.82%)</title><rect x="234.8" y="205" width="13.0" height="15.0" fill="rgb(246,127,45)" rx="2" ry="2" />
+<text  x="237.78" y="215.5" ></text>
+</g>
+<g >
+<title>sha256_sig0 [inlined] (main.c) (89 samples, 6.12%)</title><rect x="1314.2" y="205" width="96.6" height="15.0" fill="rgb(246,161,45)" rx="2" ry="2" />
+<text  x="1317.18" y="215.5" >sha256_sig0..</text>
+</g>
+<g >
+<title>msort_with_tmp.part.0 (17 samples, 1.17%)</title><rect x="1571.5" y="157" width="18.5" height="15.0" fill="rgb(233,123,31)" rx="2" ry="2" />
+<text  x="1574.54" y="167.5" ></text>
+</g>
+<g >
+<title>__GI___libc_free (1 samples, 0.07%)</title><rect x="10.0" y="221" width="1.1" height="15.0" fill="rgb(246,119,46)" rx="2" ry="2" />
+<text  x="13.00" y="231.5" ></text>
+</g>
+</g>
+</svg>
