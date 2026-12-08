@@ -21,15 +21,16 @@ fi
 sec_size() {
     local bin="$1"
     local pat="$2"
-    readelf -SW "$bin" | awk -v p="$pat" '
-        /^[[:space:]]*\[[[:space:]]*[0-9]+\]/ {
-            line = $0
-            sub(/^[[:space:]]*\[[[:space:]]*[0-9]+\][[:space:]]*/, "", line)
-            split(line, f, /[[:space:]]+/)
-            if (f[1] ~ p) sum += strtonum("0x" f[5])
-        }
-        END { printf "%d", sum+0 }
-    '
+    readelf -SW "$bin" | python3 -c '
+import re, sys
+pat = re.compile(sys.argv[1])
+total = 0
+for line in sys.stdin:
+    m = re.match(r"^\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+\S+\s+\S+\s+([0-9a-fA-F]+)", line)
+    if m and pat.search(m.group(1)):
+        total += int(m.group(2), 16)
+print(total)
+' "$pat"
 }
 
 echo "=== Phase 5 Bonus: 2026 Linux Kernel SFrame v3 vs .eh_frame vs Compact Table ==="
