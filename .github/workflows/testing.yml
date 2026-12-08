@@ -51,16 +51,17 @@ jobs:
           test "$CK_C" = "$CK_R"
           test "$CK_R" = "$CK_G"
 
-      - name: Run full Rust workspace unit & simulator test suite
-        run: cargo test --workspace --features ebpf-profiler/vendored-libbpf -- --nocapture
-
       - name: Audit compiled .eh_frame unwind tables across all targets
         run: |
           cargo run --release -p unwind-table --bin audit-tables -- \
             results/staging/c-o2-stripped/app \
             results/staging/c-o2-fp-stripped/app \
             results/staging/rust-rel-stripped/app \
+            results/staging/rust-rel-fp-stripped/app \
             results/staging/go-stripped/app
+
+      - name: Run full Rust workspace unit & simulator test suite
+        run: cargo test --workspace --features ebpf-profiler/vendored-libbpf -- --nocapture
 
       - name: Run ELF, .gopclntab leakage, uprobe & debuginfod HTTP 200 audit
         run: |
