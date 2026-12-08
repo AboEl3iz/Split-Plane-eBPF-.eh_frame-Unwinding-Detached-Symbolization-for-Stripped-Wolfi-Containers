@@ -84,12 +84,14 @@ pub fn attach_sw_cpu_clock(
     let mut links = Vec::with_capacity(cpus.len());
     let mut fds = Vec::with_capacity(cpus.len());
 
-    let mut attr = PerfEventAttr::default();
-    attr.type_ = PERF_TYPE_SOFTWARE;
-    attr.size = std::mem::size_of::<PerfEventAttr>() as u32;
-    attr.config = PERF_COUNT_SW_CPU_CLOCK;
-    attr.sample_period_or_freq = freq_hz;
-    attr.flags = PERF_ATTR_FLAG_FREQ;
+    let attr = PerfEventAttr {
+        type_: PERF_TYPE_SOFTWARE,
+        size: std::mem::size_of::<PerfEventAttr>() as u32,
+        config: PERF_COUNT_SW_CPU_CLOCK,
+        sample_period_or_freq: freq_hz,
+        flags: PERF_ATTR_FLAG_FREQ,
+        ..Default::default()
+    };
 
     for cpu in cpus {
         let raw_fd = unsafe {
