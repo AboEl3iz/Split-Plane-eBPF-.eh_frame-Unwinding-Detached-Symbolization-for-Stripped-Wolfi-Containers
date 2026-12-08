@@ -14,15 +14,16 @@ fi
 sec_size() {
     local bin="$1"
     local pat="$2"
-    readelf -SW "$bin" | awk -v p="$pat" '
-        /^[[:space:]]*\[[[:space:]]*[0-9]+\]/ {
-            line = $0
-            sub(/^[[:space:]]*\[[[:space:]]*[0-9]+\][[:space:]]*/, "", line)
-            split(line, f, /[[:space:]]+/)
-            if (f[1] ~ p) sum += strtonum("0x" f[5])
-        }
-        END { printf "%d", sum+0 }
-    '
+    readelf -SW "$bin" | python3 -c '
+import re, sys
+pat = re.compile(sys.argv[1])
+total = 0
+for line in sys.stdin:
+    m = re.match(r"^\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+\S+\s+\S+\s+([0-9a-fA-F]+)", line)
+    if m and pat.search(m.group(1)):
+        total += int(m.group(2), 16)
+print(total)
+' "$pat"
 }
 
 echo "=== 1. ELF Section & Wolfi Distroless Image Audit ==="
@@ -30,7 +31,7 @@ printf "%-23s | %8s | %8s | %8s | %8s | %9s | %5s | %7s | %10s | %7s\n" \
     "Target" "Bin(KiB)" "Img(MiB)" ".symtab" ".debug_*" ".eh_frame" "FDEs" ".sframe" ".gopclntab" "nm syms"
 printf -- "------------------------+----------+----------+----------+----------+-----------+-------+---------+------------+--------\n"
 
-tail -n +2 "$MANIFEST" | while IFS=$'\t' read -r target lang base_image rel_bin bid has_dbg strip_mode; do
+tail -n +2 "$MANIFEST" | while IFS=$'\t' read -r target _ base_image rel_bin _ _ _; do
     bin="${ROOT_DIR}/${rel_bin}"
     bin_kib=$(( $(stat -c%s "$bin") / 1024 ))
     sym_b="$(sec_size "$bin" '^[.]symtab$')"
@@ -39,7 +40,7 @@ tail -n +2 "$MANIFEST" | while IFS=$'\t' read -r target lang base_image rel_bin 
     sf_b="$(sec_size "$bin" '^[.]sframe$')"
     go_b="$(sec_size "$bin" '^[.]gopclntab$')"
     fdes="$(readelf --debug-dump=frames "$bin" 2>/dev/null | awk '/ FDE / {c++} END {print c+0}')"
-    nm_cnt="$(nm -C "$bin" 2>/dev/null | wc -l || echo 0)"
+    nm_cnt="$( (nm -C "$bin" 2>/dev/null || true) | wc -l )"
     img_mib="n/a"
     if [[ "$base_image" != "host-only" ]] && docker info >/dev/null 2>&1; then
         img_bytes="$(docker image inspect "unwinding/${target}:latest" --format '{{.Size}}' 2>/dev/null || echo 0)"
@@ -55,7 +56,8 @@ echo
 echo "=== 2. Go Security-Theater Proof: .gopclntab Still Exposes All Function Names ==="
 GO_STRIPPED="${ROOT_DIR}/results/staging/go-stripped/app"
 GO_UNSTRIPPED="${ROOT_DIR}/results/staging/go-unstripped/app"
-echo "  go-stripped nm symbol count: $(nm "$GO_STRIPPED" 2>&1 || true)"
+NM_STRIPPED_OUT="$(nm "$GO_STRIPPED" 2>&1 || true)"
+echo "  go-stripped nm symbol count: ${NM_STRIPPED_OUT}"
 echo "  go-stripped .gopclntab size: $(sec_size "$GO_STRIPPED" '^[.]gopclntab$') bytes"
 echo "  Main package functions recovered DIRECTLY from stripped Go binary (.gopclntab, even though nm & go tool objdump fail!):"
 python3 - "$GO_STRIPPED" << 'PYEOF'
@@ -97,7 +99,7 @@ if [[ -x "$DEBUGINFOD_BIN" ]]; then
     trap 'kill "$SRV_PID" 2>/dev/null || true' EXIT
     sleep 0.3
 
-    tail -n +2 "$MANIFEST" | while IFS=$'\t' read -r target lang base_image rel_bin bid has_dbg strip_mode; do
+    tail -n +2 "$MANIFEST" | while IFS=$'\t' read -r target _ _ _ bid has_dbg _; do
         if [[ "$has_dbg" == "yes" ]]; then
             code="$(curl -s -o /dev/null -w '%{http_code} %{size_download}' "http://127.0.0.1:18002/buildid/${bid}/debuginfo")"
             echo "  [debuginfod] ${target} (build-id=${bid:0:12}...) -> HTTP ${code} bytes"
