@@ -77,13 +77,26 @@ strip --strip-all "${STAGING_DIR}/c-o2-no-eh-stripped/app"
 printf "c-o2-no-eh-stripped\tc\tglibc-dynamic\tresults/staging/c-o2-no-eh-stripped/app\t%s\tno\tstrip-all+no-eh\n" "$BID" >> "$MANIFEST"
 package_image "c-o2-no-eh-stripped" "workloads/Dockerfile.wolfi-glibc" "results/staging/c-o2-no-eh-stripped/app"
 
-echo "[bonus] c-o2-sframe (-O2 -fomit-frame-pointer -Wa,--gsframe-3 + strip, for Phase 5 SFrame comparison)"
-mkdir -p "${STAGING_DIR}/c-o2-sframe"
-gcc -O2 -fomit-frame-pointer -Wa,--gsframe-3 -Wl,--build-id=sha1 -Wall -Wextra -Werror \
-    "$C_SRC" -o "${STAGING_DIR}/c-o2-sframe/app"
-BID="$(extract_gnu_build_id "${STAGING_DIR}/c-o2-sframe/app")"
-strip --strip-all "${STAGING_DIR}/c-o2-sframe/app"
-printf "c-o2-sframe\tc\thost-only\tresults/staging/c-o2-sframe/app\t%s\tno\tstrip-all+sframe3\n" "$BID" >> "$MANIFEST"
+AS_HELP="$(as --help 2>&1 || true)"
+if grep -q -- "--gsframe-3\|3 == <N>" <<<"$AS_HELP"; then
+    echo "[bonus] c-o2-sframe (-O2 -fomit-frame-pointer -Wa,--gsframe-3 + strip, for Phase 5 SFrame comparison)"
+    mkdir -p "${STAGING_DIR}/c-o2-sframe"
+    gcc -O2 -fomit-frame-pointer -Wa,--gsframe-3 -Wl,--build-id=sha1 -Wall -Wextra -Werror \
+        "$C_SRC" -o "${STAGING_DIR}/c-o2-sframe/app"
+    BID="$(extract_gnu_build_id "${STAGING_DIR}/c-o2-sframe/app")"
+    strip --strip-all "${STAGING_DIR}/c-o2-sframe/app"
+    printf "c-o2-sframe\tc\thost-only\tresults/staging/c-o2-sframe/app\t%s\tno\tstrip-all+sframe3\n" "$BID" >> "$MANIFEST"
+elif grep -q -- "--gsframe" <<<"$AS_HELP"; then
+    echo "[bonus] c-o2-sframe (-O2 -fomit-frame-pointer -Wa,--gsframe + strip)"
+    mkdir -p "${STAGING_DIR}/c-o2-sframe"
+    gcc -O2 -fomit-frame-pointer -Wa,--gsframe -Wl,--build-id=sha1 -Wall -Wextra -Werror \
+        "$C_SRC" -o "${STAGING_DIR}/c-o2-sframe/app"
+    BID="$(extract_gnu_build_id "${STAGING_DIR}/c-o2-sframe/app")"
+    strip --strip-all "${STAGING_DIR}/c-o2-sframe/app"
+    printf "c-o2-sframe\tc\thost-only\tresults/staging/c-o2-sframe/app\t%s\tno\tstrip-all+sframe\n" "$BID" >> "$MANIFEST"
+else
+    echo "[bonus] skipping c-o2-sframe (host GNU assembler lacks --gsframe)"
+fi
 
 # ---------------------------------------------------------------------------
 # 2. Rust targets (rustc 1.99, panic=abort, debug=2 in release profile)
