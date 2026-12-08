@@ -1,0 +1,9 @@
+target/
+symbol-store/
+.git/
+docs/
+crates/
+scripts/
+*.data
+*.svg
+*.folded
