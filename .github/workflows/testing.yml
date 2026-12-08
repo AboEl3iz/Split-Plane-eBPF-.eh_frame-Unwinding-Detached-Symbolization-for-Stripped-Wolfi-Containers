@@ -24,7 +24,7 @@ jobs:
       - name: Install compilers and ELF tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc clang llvm binutils libbpf-dev libelf-dev zlib1g-dev pkg-config curl python3
+          sudo apt-get install -y gcc make clang llvm binutils libbpf-dev libelf-dev zlib1g-dev pkg-config curl python3
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -52,7 +52,7 @@ jobs:
           test "$CK_R" = "$CK_G"
 
       - name: Run full Rust workspace unit & simulator test suite
-        run: cargo test --workspace -- --nocapture
+        run: cargo test --workspace --features ebpf-profiler/vendored-libbpf -- --nocapture
 
       - name: Audit compiled .eh_frame unwind tables across all targets
         run: |
