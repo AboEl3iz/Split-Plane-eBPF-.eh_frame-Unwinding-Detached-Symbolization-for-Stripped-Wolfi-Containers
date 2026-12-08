@@ -18,7 +18,8 @@ fail() { printf "\033[31m[FAIL]\033[0m %s\n" "$*"; exit 1; }
 
 echo "=== Phase 0: Environment & Empirical Wolfi Audit ==="
 echo "Host:   $(uname -srmo)"
-echo "OS:     $(grep PRETTY_NAME /etc/os-release | cut -d= -f2- | tr -d '\"')"
+OS_NAME="$(awk -F= '/^PRETTY_NAME=/ {gsub(/"/, "", $2); print $2; exit}' /etc/os-release)"
+echo "OS:     ${OS_NAME}"
 echo "CPU:    $(lscpu | awk -F: '/Model name/ {gsub(/^[ \t]+/, "", $2); print $2}')"
 echo "Cores:  $(nproc) logical CPUs"
 echo
