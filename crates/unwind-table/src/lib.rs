@@ -74,8 +74,10 @@ mod tests {
         let mut shards = Vec::new();
         let mut dir = unwind_common::BinaryShardDir::default();
         for (idx, chunk) in rows.chunks(SHARD_SIZE).enumerate() {
-            let mut shard = unwind_common::UnwindShard::default();
-            shard.count = chunk.len() as u32;
+            let mut shard = unwind_common::UnwindShard {
+                count: chunk.len() as u32,
+                ..Default::default()
+            };
             shard.rows[..chunk.len()].copy_from_slice(chunk);
             dir.shards[idx] = unwind_common::ShardIndexEntry {
                 pc_min: chunk[0].pc_vaddr,
@@ -170,8 +172,10 @@ mod tests {
             UnwindRow::sentinel_end(0x43200),
         ]);
 
-        let mut vmas = ProcVmaTable::default();
-        vmas.count = 2;
+        let mut vmas = ProcVmaTable {
+            count: 2,
+            ..Default::default()
+        };
         vmas.vmas[0] = VmaEntry {
             vm_start: app_load_bias + 0x1000,
             vm_end: app_load_bias + 0x8000,
@@ -243,8 +247,10 @@ mod tests {
             UnwindRow::sentinel_end(0x1100),
         ]);
 
-        let mut vmas = ProcVmaTable::default();
-        vmas.count = 2;
+        let mut vmas = ProcVmaTable {
+            count: 2,
+            ..Default::default()
+        };
         vmas.vmas[0] = VmaEntry {
             vm_start: 0x400000,
             vm_end: 0x500000,
