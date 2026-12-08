@@ -143,7 +143,7 @@ pub fn symbolize_trace(
     }
 
     let mut top_roots: Vec<(String, usize)> = root_frame_hist.into_iter().collect();
-    top_roots.sort_by(|a, b| b.1.cmp(&a.1));
+    top_roots.sort_by_key(|a| std::cmp::Reverse(a.1));
     top_roots.truncate(5);
 
     let total_samples = trace.samples.len();
