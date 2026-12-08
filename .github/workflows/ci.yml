@@ -49,7 +49,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang llvm libbpf-dev libelf-dev zlib1g-dev pkg-config
+          sudo apt-get install -y gcc make clang llvm libbpf-dev libelf-dev zlib1g-dev pkg-config
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -60,10 +60,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --features ebpf-profiler/vendored-libbpf -- -D warnings
 
       - name: Build full workspace (release)
-        run: cargo build --release --workspace
+        run: cargo build --release --workspace --features ebpf-profiler/vendored-libbpf
 
   scripts-lint:
     name: Shell & Python Script Linting
