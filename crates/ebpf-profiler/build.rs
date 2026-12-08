@@ -1,10 +1,10 @@
 use std::env;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use libbpf_cargo::SkeletonBuilder;
 
-fn build_skel(bpf_src: &str, out_file: &str, bpf_dir: &PathBuf, out_dir: &PathBuf) {
+fn build_skel(bpf_src: &str, out_file: &str, bpf_dir: &Path, out_dir: &Path) {
     let src = bpf_dir.join(bpf_src);
     let out = out_dir.join(out_file);
     println!("cargo:rerun-if-changed=src/bpf/{bpf_src}");
