@@ -14,7 +14,7 @@ mkdir -p "$OUT_DIR"
 
 echo "=== Phase 5 Benchmark: Application -fno-omit-frame-pointer Tax (perf stat) ==="
 echo "Pinned CPU: core ${PIN_CPU} | Warmup: 1 run | Repetitions: N=${REPS} | Iterations/run: ${ITERS}"
-GOV="$(cat /sys/devices/system/cpu/cpu${PIN_CPU}/cpufreq/scaling_governor 2>/dev/null || echo unknown)"
+GOV="$(cat "/sys/devices/system/cpu/cpu${PIN_CPU}/cpufreq/scaling_governor" 2>/dev/null || echo unknown)"
 TURBO="$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo n/a)"
 echo "CPU Governor: ${GOV} | intel_pstate/no_turbo: ${TURBO}"
 echo
@@ -22,13 +22,14 @@ echo
 printf "target,lang,fp_mode,rep,ops_per_sec,elapsed_ms,cycles,instructions,ipc,branches,branch_misses,l1_icache_misses,text_bytes,bin_bytes\n" > "$OUT_CSV"
 
 text_size() {
-    readelf -SW "$1" | awk '
-        /^[[:space:]]*\[[[:space:]]*[0-9]+\]/ {
-            line = $0
-            sub(/^[[:space:]]*\[[[:space:]]*[0-9]+\][[:space:]]*/, "", line)
-            split(line, f, /[[:space:]]+/)
-            if (f[1] == ".text") { print strtonum("0x" f[5]); exit }
-        }'
+    readelf -SW "$1" | python3 -c '
+import re, sys
+for line in sys.stdin:
+    m = re.match(r"^\s*\[\s*\d+\]\s+\.text\s+\S+\s+\S+\s+\S+\s+([0-9a-fA-F]+)", line)
+    if m:
+        print(int(m.group(1), 16))
+        break
+'
 }
 
 run_target() {
