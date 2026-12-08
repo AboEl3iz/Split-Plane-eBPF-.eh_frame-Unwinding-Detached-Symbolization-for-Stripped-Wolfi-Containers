@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bpf-compile:
+    name: eBPF CO-RE C Compilation (-Werror)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install eBPF C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libbpf-dev linux-libc-dev
+
+      - name: Verify common.h standalone C11 syntax
+        run: |
+          clang -fsyntax-only -std=c11 -x c crates/ebpf-profiler/src/bpf/common.h
+
+      - name: Compile unwind_eh.bpf.c and unwind_fp.bpf.c with -Werror
+        run: |
+          BPF_DIR="crates/ebpf-profiler/src/bpf"
+          clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I"$BPF_DIR" \
+            -Wall -Wextra -Wno-unused-parameter -Werror \
+            -c "$BPF_DIR/unwind_eh.bpf.c" -o /tmp/unwind_eh.bpf.o
+          clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I"$BPF_DIR" \
+            -Wall -Wextra -Wno-unused-parameter -Werror \
+            -c "$BPF_DIR/unwind_fp.bpf.c" -o /tmp/unwind_fp.bpf.o
+          ls -lh /tmp/unwind_eh.bpf.o /tmp/unwind_fp.bpf.o
+
+  rust-lint-build:
+    name: Rust Clippy & Workspace Release Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libbpf-dev libelf-dev zlib1g-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build full workspace (release)
+        run: cargo build --release --workspace
+
+  scripts-lint:
+    name: Shell & Python Script Linting
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Lint shell scripts
+        run: shellcheck -S warning scripts/*.sh
+
+      - name: Syntax-check report generator
+        run: python3 -m py_compile scripts/06-generate-report.py
