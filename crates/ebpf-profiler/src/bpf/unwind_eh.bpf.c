@@ -301,7 +301,10 @@ int profile_eh_frame(struct bpf_perf_event_data *ctx)
         } else if (cfa_rule == CFA_RULE_RBP) {
             cfa = bp + (__s64)row.cfa_offset;
         } else if (cfa_rule == CFA_RULE_PLT) {
-            __u64 extra = ((elf_vaddr & 15ULL) >= 11ULL) ? 8ULL : 0ULL;
+            __u64 threshold = (row.cfa_offset >= 1 && row.cfa_offset <= 15)
+                                  ? (__u64)row.cfa_offset
+                                  : 11ULL;
+            __u64 extra = ((elf_vaddr & 15ULL) >= threshold) ? 8ULL : 0ULL;
             cfa = sp + 8ULL + extra;
         } else {
             ev->stop_reason = STOP_UNSUPPORTED_EXPR;
