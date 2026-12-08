@@ -1,0 +1,1283 @@
+{
+    "version": 1,
+    "service": "unwinding-bench",
+    "branches": [
+        {
+            "lvl": 16,
+            "key": "node-16-1",
+            "weight": 209,
+            "left": {
+                "lvl": 15,
+                "key": "node-15-3",
+                "weight": 198,
+                "left": {
+                    "lvl": 14,
+                    "key": "node-14-7",
+                    "weight": 189,
+                    "left": {
+                        "lvl": 13,
+                        "key": "node-13-15",
+                        "weight": 184,
+                        "left": {
+                            "lvl": 12,
+                            "key": "node-12-31",
+                            "weight": 156,
+                            "left": {
+                                "lvl": 11,
+                                "key": "node-11-63",
+                                "weight": 144,
+                                "left": {
+                                    "lvl": 10,
+                                    "key": "node-10-127",
+                                    "weight": 133,
+                                    "left": {
+                                        "lvl": 9,
+                                        "key": "node-9-255",
+                                        "weight": 124,
+                                        "left": {
+                                            "lvl": 8,
+                                            "key": "node-8-511",
+                                            "weight": 119,
+                                            "left": {
+                                                "lvl": 7,
+                                                "key": "node-7-1023",
+                                                "weight": 91,
+                                                "left": {
+                                                    "lvl": 6,
+                                                    "key": "node-6-2047",
+                                                    "weight": 79,
+                                                    "left": {
+                                                        "lvl": 5,
+                                                        "key": "node-5-4095",
+                                                        "weight": 68,
+                                                        "left": {
+                                                            "lvl": 4,
+                                                            "key": "node-4-8191",
+                                                            "weight": 59,
+                                                            "left": {
+                                                                "lvl": 3,
+                                                                "key": "node-3-16383",
+                                                                "weight": 54,
+                                                                "left": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-32767",
+                                                                    "weight": 26,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65535",
+                                                                        "weight": 14,
+                                                                        "left": {
+                                                                            "id": 131071,
+                                                                            "tag": "leaf-24",
+                                                                            "vals": [
+                                                                                131071,
+                                                                                393220,
+                                                                                7941,
+                                                                                131113
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131071-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131072,
+                                                                            "tag": "leaf-25",
+                                                                            "vals": [
+                                                                                131072,
+                                                                                393223,
+                                                                                4202,
+                                                                                131114
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131072-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65536",
+                                                                        "weight": 15,
+                                                                        "left": {
+                                                                            "id": 131073,
+                                                                            "tag": "leaf-26",
+                                                                            "vals": [
+                                                                                131073,
+                                                                                393226,
+                                                                                4203,
+                                                                                131115
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131073-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131074,
+                                                                            "tag": "leaf-27",
+                                                                            "vals": [
+                                                                                131074,
+                                                                                393229,
+                                                                                4200,
+                                                                                131116
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131074-checksum-input"
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "right": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-32768",
+                                                                    "weight": 27,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65537",
+                                                                        "weight": 16,
+                                                                        "left": {
+                                                                            "id": 131075,
+                                                                            "tag": "leaf-28",
+                                                                            "vals": [
+                                                                                131075,
+                                                                                393232,
+                                                                                4201,
+                                                                                131117
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131075-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131076,
+                                                                            "tag": "leaf-29",
+                                                                            "vals": [
+                                                                                131076,
+                                                                                393235,
+                                                                                4206,
+                                                                                131118
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131076-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65538",
+                                                                        "weight": 17,
+                                                                        "left": {
+                                                                            "id": 131077,
+                                                                            "tag": "leaf-30",
+                                                                            "vals": [
+                                                                                131077,
+                                                                                393238,
+                                                                                4207,
+                                                                                131119
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131077-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131078,
+                                                                            "tag": "leaf-31",
+                                                                            "vals": [
+                                                                                131078,
+                                                                                393241,
+                                                                                4204,
+                                                                                131120
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131078-checksum-input"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 3,
+                                                                "key": "node-3-16384",
+                                                                "weight": 55,
+                                                                "left": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-32769",
+                                                                    "weight": 28,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65539",
+                                                                        "weight": 18,
+                                                                        "left": {
+                                                                            "id": 131079,
+                                                                            "tag": "leaf-32",
+                                                                            "vals": [
+                                                                                131079,
+                                                                                393244,
+                                                                                4205,
+                                                                                131121
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131079-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131080,
+                                                                            "tag": "leaf-33",
+                                                                            "vals": [
+                                                                                131080,
+                                                                                393247,
+                                                                                4194,
+                                                                                131122
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131080-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65540",
+                                                                        "weight": 19,
+                                                                        "left": {
+                                                                            "id": 131081,
+                                                                            "tag": "leaf-34",
+                                                                            "vals": [
+                                                                                131081,
+                                                                                393250,
+                                                                                4195,
+                                                                                131123
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131081-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131082,
+                                                                            "tag": "leaf-35",
+                                                                            "vals": [
+                                                                                131082,
+                                                                                393253,
+                                                                                4192,
+                                                                                131124
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131082-checksum-input"
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "right": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-32770",
+                                                                    "weight": 29,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65541",
+                                                                        "weight": 20,
+                                                                        "left": {
+                                                                            "id": 131083,
+                                                                            "tag": "leaf-36",
+                                                                            "vals": [
+                                                                                131083,
+                                                                                393256,
+                                                                                4193,
+                                                                                131125
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131083-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131084,
+                                                                            "tag": "leaf-37",
+                                                                            "vals": [
+                                                                                131084,
+                                                                                393259,
+                                                                                4198,
+                                                                                131126
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131084-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-65542",
+                                                                        "weight": 21,
+                                                                        "left": {
+                                                                            "id": 131085,
+                                                                            "tag": "leaf-38",
+                                                                            "vals": [
+                                                                                131085,
+                                                                                393262,
+                                                                                4199,
+                                                                                131127
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-131085-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 131086,
+                                                                            "tag": "leaf-39",
+                                                                            "vals": [
+                                                                                131086,
+                                                                                393265,
+                                                                                4196,
+                                                                                131128
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-131086-checksum-input"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        "right": {
+                                                            "leaf": 4100,
+                                                            "arr": [
+                                                                1,
+                                                                2,
+                                                                3,
+                                                                5
+                                                            ]
+                                                        }
+                                                    },
+                                                    "right": {
+                                                        "leaf": 2053,
+                                                        "arr": [
+                                                            1,
+                                                            2,
+                                                            3,
+                                                            6
+                                                        ]
+                                                    }
+                                                },
+                                                "right": {
+                                                    "leaf": 1030,
+                                                    "arr": [
+                                                        1,
+                                                        2,
+                                                        3,
+                                                        7
+                                                    ]
+                                                }
+                                            },
+                                            "right": {
+                                                "leaf": 519,
+                                                "arr": [
+                                                    1,
+                                                    2,
+                                                    3,
+                                                    8
+                                                ]
+                                            }
+                                        },
+                                        "right": {
+                                            "leaf": 264,
+                                            "arr": [
+                                                1,
+                                                2,
+                                                3,
+                                                9
+                                            ]
+                                        }
+                                    },
+                                    "right": {
+                                        "leaf": 137,
+                                        "arr": [
+                                            1,
+                                            2,
+                                            3,
+                                            10
+                                        ]
+                                    }
+                                },
+                                "right": {
+                                    "leaf": 74,
+                                    "arr": [
+                                        1,
+                                        2,
+                                        3,
+                                        11
+                                    ]
+                                }
+                            },
+                            "right": {
+                                "leaf": 43,
+                                "arr": [
+                                    1,
+                                    2,
+                                    3,
+                                    12
+                                ]
+                            }
+                        },
+                        "right": {
+                            "leaf": 28,
+                            "arr": [
+                                1,
+                                2,
+                                3,
+                                13
+                            ]
+                        }
+                    },
+                    "right": {
+                        "leaf": 21,
+                        "arr": [
+                            1,
+                            2,
+                            3,
+                            14
+                        ]
+                    }
+                },
+                "right": {
+                    "leaf": 18,
+                    "arr": [
+                        1,
+                        2,
+                        3,
+                        15
+                    ]
+                }
+            },
+            "right": {
+                "leaf": 17,
+                "arr": [
+                    1,
+                    2,
+                    3,
+                    16
+                ]
+            }
+        },
+        {
+            "lvl": 16,
+            "key": "node-16-7",
+            "weight": 215,
+            "left": {
+                "lvl": 15,
+                "key": "node-15-15",
+                "weight": 210,
+                "left": {
+                    "lvl": 14,
+                    "key": "node-14-31",
+                    "weight": 182,
+                    "left": {
+                        "lvl": 13,
+                        "key": "node-13-63",
+                        "weight": 170,
+                        "left": {
+                            "lvl": 12,
+                            "key": "node-12-127",
+                            "weight": 159,
+                            "left": {
+                                "lvl": 11,
+                                "key": "node-11-255",
+                                "weight": 150,
+                                "left": {
+                                    "lvl": 10,
+                                    "key": "node-10-511",
+                                    "weight": 145,
+                                    "left": {
+                                        "lvl": 9,
+                                        "key": "node-9-1023",
+                                        "weight": 117,
+                                        "left": {
+                                            "lvl": 8,
+                                            "key": "node-8-2047",
+                                            "weight": 105,
+                                            "left": {
+                                                "lvl": 7,
+                                                "key": "node-7-4095",
+                                                "weight": 94,
+                                                "left": {
+                                                    "lvl": 6,
+                                                    "key": "node-6-8191",
+                                                    "weight": 85,
+                                                    "left": {
+                                                        "lvl": 5,
+                                                        "key": "node-5-16383",
+                                                        "weight": 80,
+                                                        "left": {
+                                                            "lvl": 4,
+                                                            "key": "node-4-32767",
+                                                            "weight": 52,
+                                                            "left": {
+                                                                "lvl": 3,
+                                                                "key": "node-3-65535",
+                                                                "weight": 40,
+                                                                "left": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-131071",
+                                                                    "weight": 29,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262143",
+                                                                        "weight": 20,
+                                                                        "left": {
+                                                                            "id": 524287,
+                                                                            "tag": "leaf-2",
+                                                                            "vals": [
+                                                                                524287,
+                                                                                1572868,
+                                                                                1157,
+                                                                                524329
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524287-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524288,
+                                                                            "tag": "leaf-3",
+                                                                            "vals": [
+                                                                                524288,
+                                                                                1572871,
+                                                                                7418,
+                                                                                524330
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524288-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262144",
+                                                                        "weight": 21,
+                                                                        "left": {
+                                                                            "id": 524289,
+                                                                            "tag": "leaf-4",
+                                                                            "vals": [
+                                                                                524289,
+                                                                                1572874,
+                                                                                7419,
+                                                                                524331
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524289-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524290,
+                                                                            "tag": "leaf-5",
+                                                                            "vals": [
+                                                                                524290,
+                                                                                1572877,
+                                                                                7416,
+                                                                                524332
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524290-checksum-input"
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "right": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-131072",
+                                                                    "weight": 30,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262145",
+                                                                        "weight": 22,
+                                                                        "left": {
+                                                                            "id": 524291,
+                                                                            "tag": "leaf-6",
+                                                                            "vals": [
+                                                                                524291,
+                                                                                1572880,
+                                                                                7417,
+                                                                                524333
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524291-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524292,
+                                                                            "tag": "leaf-7",
+                                                                            "vals": [
+                                                                                524292,
+                                                                                1572883,
+                                                                                7422,
+                                                                                524334
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524292-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262146",
+                                                                        "weight": 23,
+                                                                        "left": {
+                                                                            "id": 524293,
+                                                                            "tag": "leaf-8",
+                                                                            "vals": [
+                                                                                524293,
+                                                                                1572886,
+                                                                                7423,
+                                                                                524335
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524293-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524294,
+                                                                            "tag": "leaf-9",
+                                                                            "vals": [
+                                                                                524294,
+                                                                                1572889,
+                                                                                7420,
+                                                                                524336
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524294-checksum-input"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 3,
+                                                                "key": "node-3-65536",
+                                                                "weight": 41,
+                                                                "left": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-131073",
+                                                                    "weight": 31,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262147",
+                                                                        "weight": 24,
+                                                                        "left": {
+                                                                            "id": 524295,
+                                                                            "tag": "leaf-10",
+                                                                            "vals": [
+                                                                                524295,
+                                                                                1572892,
+                                                                                7421,
+                                                                                524337
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524295-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524296,
+                                                                            "tag": "leaf-11",
+                                                                            "vals": [
+                                                                                524296,
+                                                                                1572895,
+                                                                                7410,
+                                                                                524338
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524296-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262148",
+                                                                        "weight": 25,
+                                                                        "left": {
+                                                                            "id": 524297,
+                                                                            "tag": "leaf-12",
+                                                                            "vals": [
+                                                                                524297,
+                                                                                1572898,
+                                                                                7411,
+                                                                                524339
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524297-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524298,
+                                                                            "tag": "leaf-13",
+                                                                            "vals": [
+                                                                                524298,
+                                                                                1572901,
+                                                                                7408,
+                                                                                524340
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524298-checksum-input"
+                                                                        }
+                                                                    }
+                                                                },
+                                                                "right": {
+                                                                    "lvl": 2,
+                                                                    "key": "node-2-131074",
+                                                                    "weight": 32,
+                                                                    "left": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262149",
+                                                                        "weight": 26,
+                                                                        "left": {
+                                                                            "id": 524299,
+                                                                            "tag": "leaf-14",
+                                                                            "vals": [
+                                                                                524299,
+                                                                                1572904,
+                                                                                7409,
+                                                                                524341
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524299-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524300,
+                                                                            "tag": "leaf-15",
+                                                                            "vals": [
+                                                                                524300,
+                                                                                1572907,
+                                                                                7414,
+                                                                                524342
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524300-checksum-input"
+                                                                        }
+                                                                    },
+                                                                    "right": {
+                                                                        "lvl": 1,
+                                                                        "key": "node-1-262150",
+                                                                        "weight": 27,
+                                                                        "left": {
+                                                                            "id": 524301,
+                                                                            "tag": "leaf-16",
+                                                                            "vals": [
+                                                                                524301,
+                                                                                1572910,
+                                                                                7415,
+                                                                                524343
+                                                                            ],
+                                                                            "active": false,
+                                                                            "note": "telemetry-span-payload-node-524301-checksum-input"
+                                                                        },
+                                                                        "right": {
+                                                                            "id": 524302,
+                                                                            "tag": "leaf-17",
+                                                                            "vals": [
+                                                                                524302,
+                                                                                1572913,
+                                                                                7412,
+                                                                                524344
+                                                                            ],
+                                                                            "active": true,
+                                                                            "note": "telemetry-span-payload-node-524302-checksum-input"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        "right": {
+                                                            "leaf": 16388,
+                                                            "arr": [
+                                                                1,
+                                                                2,
+                                                                3,
+                                                                5
+                                                            ]
+                                                        }
+                                                    },
+                                                    "right": {
+                                                        "leaf": 8197,
+                                                        "arr": [
+                                                            1,
+                                                            2,
+                                                            3,
+                                                            6
+                                                        ]
+                                                    }
+                                                },
+                                                "right": {
+                                                    "leaf": 4102,
+                                                    "arr": [
+                                                        1,
+                                                        2,
+                                                        3,
+                                                        7
+                                                    ]
+                                                }
+                                            },
+                                            "right": {
+                                                "leaf": 2055,
+                                                "arr": [
+                                                    1,
+                                                    2,
+                                                    3,
+                                                    8
+                                                ]
+                                            }
+                                        },
+                                        "right": {
+                                            "leaf": 1032,
+                                            "arr": [
+                                                1,
+                                                2,
+                                                3,
+                                                9
+                                            ]
+                                        }
+                                    },
+                                    "right": {
+                                        "leaf": 521,
+                                        "arr": [
+                                            1,
+                                            2,
+                                            3,
+                                            10
+                                        ]
+                                    }
+                                },
+                                "right": {
+                                    "leaf": 266,
+                                    "arr": [
+                                        1,
+                                        2,
+                                        3,
+                                        11
+                                    ]
+                                }
+                            },
+                            "right": {
+                                "leaf": 139,
+                                "arr": [
+                                    1,
+                                    2,
+                                    3,
+                                    12
+                                ]
+                            }
+                        },
+                        "right": {
+                            "leaf": 76,
+                            "arr": [
+                                1,
+                                2,
+                                3,
+                                13
+                            ]
+                        }
+                    },
+                    "right": {
+                        "leaf": 45,
+                        "arr": [
+                            1,
+                            2,
+                            3,
+                            14
+                        ]
+                    }
+                },
+                "right": {
+                    "leaf": 30,
+                    "arr": [
+                        1,
+                        2,
+                        3,
+                        15
+                    ]
+                }
+            },
+            "right": {
+                "leaf": 23,
+                "arr": [
+                    1,
+                    2,
+                    3,
+                    16
+                ]
+            }
+        },
+        {
+            "lvl": 14,
+            "key": "node-14-19",
+            "weight": 201,
+            "left": {
+                "lvl": 13,
+                "key": "node-13-39",
+                "weight": 177,
+                "left": {
+                    "lvl": 12,
+                    "key": "node-12-79",
+                    "weight": 173,
+                    "left": {
+                        "lvl": 11,
+                        "key": "node-11-159",
+                        "weight": 147,
+                        "left": {
+                            "lvl": 10,
+                            "key": "node-10-319",
+                            "weight": 139,
+                            "left": {
+                                "lvl": 9,
+                                "key": "node-9-639",
+                                "weight": 136,
+                                "left": {
+                                    "lvl": 8,
+                                    "key": "node-8-1279",
+                                    "weight": 112,
+                                    "left": {
+                                        "lvl": 7,
+                                        "key": "node-7-2559",
+                                        "weight": 108,
+                                        "left": {
+                                            "lvl": 6,
+                                            "key": "node-6-5119",
+                                            "weight": 82,
+                                            "left": {
+                                                "lvl": 5,
+                                                "key": "node-5-10239",
+                                                "weight": 74,
+                                                "left": {
+                                                    "lvl": 4,
+                                                    "key": "node-4-20479",
+                                                    "weight": 71,
+                                                    "left": {
+                                                        "lvl": 3,
+                                                        "key": "node-3-40959",
+                                                        "weight": 47,
+                                                        "left": {
+                                                            "lvl": 2,
+                                                            "key": "node-2-81919",
+                                                            "weight": 43,
+                                                            "left": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163839",
+                                                                "weight": 17,
+                                                                "left": {
+                                                                    "id": 327679,
+                                                                    "tag": "leaf-13",
+                                                                    "vals": [
+                                                                        327679,
+                                                                        983044,
+                                                                        4549,
+                                                                        327721
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327679-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327680,
+                                                                    "tag": "leaf-14",
+                                                                    "vals": [
+                                                                        327680,
+                                                                        983047,
+                                                                        810,
+                                                                        327722
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327680-checksum-input"
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163840",
+                                                                "weight": 18,
+                                                                "left": {
+                                                                    "id": 327681,
+                                                                    "tag": "leaf-15",
+                                                                    "vals": [
+                                                                        327681,
+                                                                        983050,
+                                                                        811,
+                                                                        327723
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327681-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327682,
+                                                                    "tag": "leaf-16",
+                                                                    "vals": [
+                                                                        327682,
+                                                                        983053,
+                                                                        808,
+                                                                        327724
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327682-checksum-input"
+                                                                }
+                                                            }
+                                                        },
+                                                        "right": {
+                                                            "lvl": 2,
+                                                            "key": "node-2-81920",
+                                                            "weight": 44,
+                                                            "left": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163841",
+                                                                "weight": 19,
+                                                                "left": {
+                                                                    "id": 327683,
+                                                                    "tag": "leaf-17",
+                                                                    "vals": [
+                                                                        327683,
+                                                                        983056,
+                                                                        809,
+                                                                        327725
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327683-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327684,
+                                                                    "tag": "leaf-18",
+                                                                    "vals": [
+                                                                        327684,
+                                                                        983059,
+                                                                        814,
+                                                                        327726
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327684-checksum-input"
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163842",
+                                                                "weight": 20,
+                                                                "left": {
+                                                                    "id": 327685,
+                                                                    "tag": "leaf-19",
+                                                                    "vals": [
+                                                                        327685,
+                                                                        983062,
+                                                                        815,
+                                                                        327727
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327685-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327686,
+                                                                    "tag": "leaf-20",
+                                                                    "vals": [
+                                                                        327686,
+                                                                        983065,
+                                                                        812,
+                                                                        327728
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327686-checksum-input"
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    "right": {
+                                                        "lvl": 3,
+                                                        "key": "node-3-40960",
+                                                        "weight": 48,
+                                                        "left": {
+                                                            "lvl": 2,
+                                                            "key": "node-2-81921",
+                                                            "weight": 45,
+                                                            "left": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163843",
+                                                                "weight": 21,
+                                                                "left": {
+                                                                    "id": 327687,
+                                                                    "tag": "leaf-21",
+                                                                    "vals": [
+                                                                        327687,
+                                                                        983068,
+                                                                        813,
+                                                                        327729
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327687-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327688,
+                                                                    "tag": "leaf-22",
+                                                                    "vals": [
+                                                                        327688,
+                                                                        983071,
+                                                                        802,
+                                                                        327730
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327688-checksum-input"
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163844",
+                                                                "weight": 22,
+                                                                "left": {
+                                                                    "id": 327689,
+                                                                    "tag": "leaf-23",
+                                                                    "vals": [
+                                                                        327689,
+                                                                        983074,
+                                                                        803,
+                                                                        327731
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327689-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327690,
+                                                                    "tag": "leaf-24",
+                                                                    "vals": [
+                                                                        327690,
+                                                                        983077,
+                                                                        800,
+                                                                        327732
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327690-checksum-input"
+                                                                }
+                                                            }
+                                                        },
+                                                        "right": {
+                                                            "lvl": 2,
+                                                            "key": "node-2-81922",
+                                                            "weight": 46,
+                                                            "left": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163845",
+                                                                "weight": 23,
+                                                                "left": {
+                                                                    "id": 327691,
+                                                                    "tag": "leaf-25",
+                                                                    "vals": [
+                                                                        327691,
+                                                                        983080,
+                                                                        801,
+                                                                        327733
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327691-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327692,
+                                                                    "tag": "leaf-26",
+                                                                    "vals": [
+                                                                        327692,
+                                                                        983083,
+                                                                        806,
+                                                                        327734
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327692-checksum-input"
+                                                                }
+                                                            },
+                                                            "right": {
+                                                                "lvl": 1,
+                                                                "key": "node-1-163846",
+                                                                "weight": 24,
+                                                                "left": {
+                                                                    "id": 327693,
+                                                                    "tag": "leaf-27",
+                                                                    "vals": [
+                                                                        327693,
+                                                                        983086,
+                                                                        807,
+                                                                        327735
+                                                                    ],
+                                                                    "active": false,
+                                                                    "note": "telemetry-span-payload-node-327693-checksum-input"
+                                                                },
+                                                                "right": {
+                                                                    "id": 327694,
+                                                                    "tag": "leaf-28",
+                                                                    "vals": [
+                                                                        327694,
+                                                                        983089,
+                                                                        804,
+                                                                        327736
+                                                                    ],
+                                                                    "active": true,
+                                                                    "note": "telemetry-span-payload-node-327694-checksum-input"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "right": {
+                                                    "leaf": 10244,
+                                                    "arr": [
+                                                        1,
+                                                        2,
+                                                        3,
+                                                        5
+                                                    ]
+                                                }
+                                            },
+                                            "right": {
+                                                "leaf": 5125,
+                                                "arr": [
+                                                    1,
+                                                    2,
+                                                    3,
+                                                    6
+                                                ]
+                                            }
+                                        },
+                                        "right": {
+                                            "leaf": 2566,
+                                            "arr": [
+                                                1,
+                                                2,
+                                                3,
+                                                7
+                                            ]
+                                        }
+                                    },
+                                    "right": {
+                                        "leaf": 1287,
+                                        "arr": [
+                                            1,
+                                            2,
+                                            3,
+                                            8
+                                        ]
+                                    }
+                                },
+                                "right": {
+                                    "leaf": 648,
+                                    "arr": [
+                                        1,
+                                        2,
+                                        3,
+                                        9
+                                    ]
+                                }
+                            },
+                            "right": {
+                                "leaf": 329,
+                                "arr": [
+                                    1,
+                                    2,
+                                    3,
+                                    10
+                                ]
+                            }
+                        },
+                        "right": {
+                            "leaf": 170,
+                            "arr": [
+                                1,
+                                2,
+                                3,
+                                11
+                            ]
+                        }
+                    },
+                    "right": {
+                        "leaf": 91,
+                        "arr": [
+                            1,
+                            2,
+                            3,
+                            12
+                        ]
+                    }
+                },
+                "right": {
+                    "leaf": 52,
+                    "arr": [
+                        1,
+                        2,
+                        3,
+                        13
+                    ]
+                }
+            },
+            "right": {
+                "leaf": 33,
+                "arr": [
+                    1,
+                    2,
+                    3,
+                    14
+                ]
+            }
+        }
+    ]
+}
