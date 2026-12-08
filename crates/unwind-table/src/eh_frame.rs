@@ -340,8 +340,10 @@ pub fn compile_eh_frame(elf_bytes: &[u8]) -> Result<CompiledUnwindTable, UnwindT
     let mut shards: Vec<UnwindShard> = Vec::new();
 
     for (local_idx, chunk) in flat_rows.chunks(SHARD_SIZE).enumerate() {
-        let mut shard = UnwindShard::default();
-        shard.count = chunk.len() as u32;
+        let mut shard = UnwindShard {
+            count: chunk.len() as u32,
+            ..Default::default()
+        };
         shard.rows[..chunk.len()].copy_from_slice(chunk);
 
         shard_dir.shards[local_idx] = ShardIndexEntry {
