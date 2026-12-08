@@ -1,0 +1,12 @@
+[package]
+name = "unwind-table"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unwind-common = { path = "../unwind-common" }
+gimli = "0.31"
+object = { version = "0.36", default-features = false, features = ["read_core", "elf"] }
+sha2 = "0.10"
+thiserror = "2"
